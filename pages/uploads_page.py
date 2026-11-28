@@ -31,11 +31,11 @@ from scoring.stats_availability import limited_tracking_tooltip
 register_page(__name__, path="/uploads", name="Uploads")
 
 UP_PAGE_TIP = (
-    "Save CSV exports on this machine. Role scores and Player stats load from this library; "
-    "Squad finance can also upload manually. Rename files and add notes so the dropdowns stay "
-    "readable. Files stay under data/uploads/ (not published as static assets). Moneyball / "
-    "finance exports include contracts and wages — encrypt the host disk or delete CSVs you "
-    "do not need. Multi-year packs combine seasons with recency weights on Uploads."
+    "Save CSV exports on this machine. Role scores, Player stats, and Staff scores load from "
+    "this library; Squad finance can also upload manually. Rename files and add notes so the "
+    "dropdowns stay readable. Files stay under data/uploads/ (not published as static assets). "
+    "Moneyball / finance exports include contracts and wages — encrypt the host disk or delete "
+    "CSVs you do not need. Multi-year packs combine seasons with recency weights on Uploads."
 )
 UP_VIEW_TIP = (
     "Download the views pack, drop the .fmf files into Football Manager’s views folder, "
@@ -404,6 +404,7 @@ def _files_table(
             html.Th("Role scores"),
             html.Th("Player stats"),
             html.Th("Squad finance"),
+            html.Th("Staff scores"),
             html.Th("Precompute"),
             html.Th("Limited leagues"),
             html.Th("Note"),
@@ -480,6 +481,7 @@ def _files_table(
                         if not lib.is_multi_year(entry)
                         else html.Span("—", className="text-muted")
                     ),
+                    html.Td(_yes_no(bool(entry.get("staff_scores")))),
                     html.Td(_cache_status_cell(entry, sig_key=sig_key)),
                     html.Td(limited_cell),
                     html.Td(note_bits, className="up-notes"),

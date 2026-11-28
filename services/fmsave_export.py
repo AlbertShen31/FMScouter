@@ -2145,3 +2145,597 @@ def export_moneyball_csv(
         "filename": _export_filename(scope_key, path, game_date),
     }
     return csv_text, meta
+
+
+# ---------------------------------------------------------------------------
+# Staff export (Staff scores)
+# ---------------------------------------------------------------------------
+
+StaffScope = Literal["club", "all", "search"]
+
+# fmsave StaffAttributes field → CSV header(s). goalkeeping expands to the
+# three GK coaching columns the staff scorer expects.
+_STAFF_ATTR_FIELD_TO_CSV: dict[str, tuple[str, ...]] = {
+    "attacking": ("Attacking",),
+    "defending": ("Defending",),
+    "fitness": ("Fitness",),
+    "set_pieces": ("Set Pieces",),
+    "tactical": ("Tactical",),
+    "technical": ("Technical",),
+    "working_with_youngsters": ("Working With Youngsters",),
+    "goalkeeping": ("GK Distribution", "GK Handling", "GK Shot Stopping"),
+    "adaptability": ("Adaptability",),
+    "determination": ("Determination",),
+    "motivating": ("Motivating",),
+    "people_management": ("People Management",),
+    "judging_player_ability": ("Judging Player Ability",),
+    "judging_player_potential": ("Judging Player Potential",),
+    "judging_staff_ability": ("Judging Staff Ability",),
+    "negotiating": ("Negotiating",),
+    "tactical_knowledge": ("Tactical Knowledge",),
+    "analysing_data": ("Analysing Data",),
+    "physiotherapy": ("Physiotherapy",),
+    "sports_science": ("Sports Science",),
+    "possession": ("Possession",),
+    "authority": ("Authority",),
+}
+
+_STAFF_CSV_COLUMNS: tuple[str, ...] = (
+    "Name",
+    "Unique ID",
+    "Age",
+    "Club",
+    "Nation",
+    "Job",
+    "Wage",
+    "Ability",
+    "Potential",
+    "Employment",
+    "Attacking",
+    "Defending",
+    "Fitness",
+    "Set Pieces",
+    "Tactical",
+    "Technical",
+    "Working With Youngsters",
+    "GK Distribution",
+    "GK Handling",
+    "GK Shot Stopping",
+    "Adaptability",
+    "Determination",
+    "Motivating",
+    "People Management",
+    "Judging Player Ability",
+    "Judging Player Potential",
+    "Judging Staff Ability",
+    "Negotiating",
+    "Tactical Knowledge",
+    "Analysing Data",
+    "Physiotherapy",
+    "Sports Science",
+    "Possession",
+    "Authority",
+)
+
+_staff_preload_cache: dict[str, Any] | None = None
+_staff_preload_lock = threading.Lock()
+
+
+def _normalize_staff_scope(scope: str) -> StaffScope:
+    raw = str(scope or "").strip().lower()
+    if raw in {"club", "squad", "managed"}:
+        return "club"
+    if raw in {"search", "candidates", "candidate"}:
+        return "search"
+    return "all"
+
+
+def _staff_job_label(job: Any) -> str:
+    if job is None:
+        return ""
+    label = getattr(job, "label", None)
+    if label is not None:
+        name = getattr(label, "name", None)
+        if name and str(name) != "UNKNOWN":
+            return str(name).replace("_", " ").title()
+        raw = getattr(job, "raw", None)
+        if raw is not None:
+            return str(raw)
+    name = getattr(job, "name", None)
+    if name and str(name) != "UNKNOWN":
+        return str(name).replace("_", " ").title()
+    return str(job)
+
+
+def _staff_display_name(person: Any) -> str:
+    for attr in ("name", "common_name", "full_name", "legal_name"):
+        value = getattr(person, attr, None)
+        if value:
+            return str(value).strip()
+    first = str(getattr(person, "first_name", None) or "").strip()
+    last = str(getattr(person, "last_name", None) or "").strip()
+    combined = f"{first} {last}".strip()
+    return combined
+
+
+def _staff_attrs_to_csv(attrs: Any | None) -> dict[str, str]:
+    out = {col: "" for col in _STAFF_CSV_COLUMNS if col not in {
+        "Name", "Unique ID", "Age", "Club", "Nation", "Job", "Wage",
+        "Ability", "Potential", "Employment",
+    }}
+    if attrs is None:
+        return out
+    display = attrs
+    to_display = getattr(attrs, "to_display_scale", None)
+    if callable(to_display):
+        try:
+            display = to_display()
+        except Exception:  # noqa: BLE001
+            display = attrs
+    for field, headers in _STAFF_ATTR_FIELD_TO_CSV.items():
+        value = getattr(display, field, None)
+        cell = "" if value is None else str(int(value) if isinstance(value, float) and value == int(value) else value)
+        for header in headers:
+            out[header] = cell
+    return out
+
+
+def _staff_ability_cells(ability: Any | None) -> tuple[str, str]:
+    if ability is None:
+        return "", ""
+    current = getattr(ability, "current", None)
+    potential = getattr(ability, "potential", None)
+    return (
+        "" if current is None else str(current),
+        "" if potential is None else str(potential),
+    )
+
+
+def _staff_row_from_employed(person: Any) -> dict[str, str] | None:
+    if getattr(person, "is_human_manager", False) and getattr(person, "attributes", None) is None:
+        return None
+    name = _staff_display_name(person)
+    if not name:
+        return None
+    ca, pa = _staff_ability_cells(getattr(person, "ability", None))
+    wage = getattr(person, "wage", None)
+    row: dict[str, str] = {
+        "Name": name,
+        "Unique ID": (
+            ""
+            if getattr(person, "unique_id", None) is None
+            else str(person.unique_id)
+        ),
+        "Age": "" if getattr(person, "age", None) is None else str(person.age),
+        "Club": str(getattr(person, "club_name", None) or "").strip(),
+        "Nation": _nation_code(getattr(person, "nation_id", None)),
+        "Job": _staff_job_label(getattr(person, "job", None)),
+        "Wage": "" if wage is None else _format_money(float(wage) * 52.0, annual=True),
+        "Ability": ca,
+        "Potential": pa,
+        "Employment": "employed" if getattr(person, "has_contract", False) else "listed",
+    }
+    row.update(_staff_attrs_to_csv(getattr(person, "attributes", None)))
+    return row
+
+
+def _staff_row_from_candidate(person: Any) -> dict[str, str] | None:
+    if getattr(person, "is_human_manager", False) and getattr(person, "attributes", None) is None:
+        return None
+    name = _staff_display_name(person)
+    if not name:
+        return None
+    appointments = getattr(person, "appointments", None) or ()
+    club = ""
+    job = ""
+    wage = None
+    if appointments:
+        first = appointments[0]
+        club = str(getattr(first, "club_name", None) or "").strip()
+        job = _staff_job_label(getattr(first, "job", None))
+        wage = getattr(first, "wage", None)
+    employment = getattr(person, "employment", None)
+    emp_label = ""
+    if employment is not None:
+        emp_label = str(getattr(employment, "value", None) or employment)
+    ca, pa = _staff_ability_cells(getattr(person, "ability", None))
+    row: dict[str, str] = {
+        "Name": name,
+        "Unique ID": (
+            ""
+            if getattr(person, "unique_id", None) is None
+            else str(person.unique_id)
+        ),
+        "Age": "" if getattr(person, "age", None) is None else str(person.age),
+        "Club": club,
+        "Nation": _nation_code(getattr(person, "nation_id", None)),
+        "Job": job,
+        "Wage": "" if wage is None else _format_money(float(wage) * 52.0, annual=True),
+        "Ability": ca,
+        "Potential": pa,
+        "Employment": emp_label,
+    }
+    row.update(_staff_attrs_to_csv(getattr(person, "attributes", None)))
+    return row
+
+
+def _staff_passes_filters(person: Any, prepared: dict[str, Any], *, candidate: bool = False) -> bool:
+    """Age / club-contains / nationality filters for staff (no pos/height)."""
+    age_min = prepared.get("age_min")
+    age_max = prepared.get("age_max")
+    age = getattr(person, "age", None)
+    if age_min is not None and (age is None or int(age) < int(age_min)):
+        return False
+    if age_max is not None and (age is None or int(age) > int(age_max)):
+        return False
+
+    club_contains = str(prepared.get("club_contains") or "").strip().lower()
+    if club_contains:
+        if candidate:
+            clubs = [
+                str(getattr(app, "club_name", None) or "").lower()
+                for app in (getattr(person, "appointments", None) or ())
+            ]
+            if not any(club_contains in c for c in clubs if c):
+                return False
+        else:
+            club = str(getattr(person, "club_name", None) or "").lower()
+            if club_contains not in club:
+                return False
+
+    nation_ids = prepared.get("nation_ids") or set()
+    if nation_ids:
+        nid = getattr(person, "nation_id", None)
+        if nid is None or int(nid) not in nation_ids:
+            return False
+    return True
+
+
+def _staff_export_filename(
+    scope_key: str,
+    save_path: Path,
+    game_date: date | None,
+) -> str:
+    stem = save_path.stem or "export"
+    if game_date is not None:
+        return (
+            f"fmsave_staff_{scope_key}_{stem}_"
+            f"{game_date.year:04d}-{game_date.month:02d}.csv"
+        )
+    return f"fmsave_staff_{scope_key}_{stem}.csv"
+
+
+def _staff_preload_public_meta(entry: dict[str, Any]) -> dict[str, Any]:
+    meta = dict(entry.get("meta") or {})
+    meta["ok"] = True
+    meta["kind"] = "staff"
+    return meta
+
+
+def clear_staff_preload() -> None:
+    global _staff_preload_cache
+    with _staff_preload_lock:
+        _staff_preload_cache = None
+
+
+def preload_save_staff(save_path: str) -> dict[str, Any]:
+    """Open a save once and cache staff + candidates for live counts + generate."""
+    global _staff_preload_cache
+    import fmsave
+
+    path = Path(save_path).expanduser()
+    if not path.is_file():
+        raise FileNotFoundError(f"Save file not found: {path}")
+
+    key = _preload_cache_key(path)
+    with _staff_preload_lock:
+        entry = _staff_preload_cache
+    if entry and entry.get("key") == key:
+        return _staff_preload_public_meta(entry)
+
+    import services.compute_progress as compute_progress
+
+    compute_progress.update(phase="Opening save…", done=0, total=0)
+    competition_names = competition_name_map() or None
+    started = time.perf_counter()
+
+    managed_club_uid = None
+    managed_club_name = ""
+    game_date = None
+    game_label = ""
+    game_build = ""
+    staff_rows: list[Any] = []
+    candidates: list[Any] = []
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with fmsave.open(path, competition_names=competition_names) as career_save:
+            info = career_save.info
+            game_date = info.game_date
+            game_label = str(getattr(info, "game", "") or "")
+            game_build = str(getattr(info, "build", "") or "")
+            managed = career_save.managed_clubs()
+            if managed:
+                managed_club_uid = managed[0].club_uid
+                managed_club_name = str(
+                    getattr(managed[0], "club_name", None)
+                    or getattr(managed[0], "name", None)
+                    or ""
+                )
+            compute_progress.update(phase="Loading staff…")
+            try:
+                staff_rows = list(career_save.staff())
+            except (fmsave.ReaderCheckError, fmsave.UnsupportedGameError) as exc:
+                raise ValueError(f"Could not read staff table: {exc}") from exc
+            compute_progress.update(
+                phase="Loading staff search…",
+                done=0,
+                total=0,
+            )
+            try:
+                candidates = list(career_save.staff_candidates())
+            except (fmsave.ReaderCheckError, fmsave.UnsupportedGameError):
+                candidates = []
+
+    club_staff = _players_for_club(staff_rows, managed_club_uid)
+    meta = {
+        "ok": True,
+        "kind": "staff",
+        "save_path": str(path.resolve()),
+        "save_total": len(staff_rows),
+        "squad_total": len(club_staff),
+        "search_total": len(candidates),
+        "managed_club_uid": managed_club_uid,
+        "managed_club_name": managed_club_name or None,
+        "game_date": game_date.isoformat() if game_date else None,
+        "game": game_label or None,
+        "build": game_build or None,
+        "elapsed_ms": int((time.perf_counter() - started) * 1000),
+    }
+    new_entry = {
+        "key": key,
+        "staff": staff_rows,
+        "candidates": candidates,
+        "by_scope": {
+            "all": staff_rows,
+            "club": club_staff,
+            "search": candidates,
+        },
+        "managed_club_uid": managed_club_uid,
+        "meta": meta,
+    }
+    with _staff_preload_lock:
+        _staff_preload_cache = new_entry
+    return dict(meta)
+
+
+def count_matching_staff(
+    save_path: str,
+    *,
+    scope: str = "club",
+    filters: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Count preloaded staff that match scope + filters."""
+    path = Path(save_path).expanduser()
+    if not path.is_file():
+        raise FileNotFoundError(f"Save file not found: {path}")
+    key = _preload_cache_key(path)
+    with _staff_preload_lock:
+        entry = _staff_preload_cache
+    if not entry or entry.get("key") != key:
+        raise LookupError("Save is not preloaded for staff. Choose the save again.")
+
+    scope_key = _normalize_staff_scope(scope)
+    managed_club_uid = entry.get("managed_club_uid")
+    prepared = prepare_filters(filters)
+    if scope_key == "club" and managed_club_uid is None:
+        return {
+            "ok": False,
+            "error": (
+                "No managed club in this save (between jobs?). "
+                "Use All staff or Staff search instead."
+            ),
+            "matched": 0,
+            "scope_total": 0,
+            "save_total": int((entry.get("meta") or {}).get("save_total") or 0),
+            "scope": scope_key,
+            "filters_active": _filters_active(prepared),
+            "kind": "staff",
+        }
+
+    by_scope = entry.get("by_scope") or {}
+    scoped = list(by_scope.get(scope_key) or [])
+    is_candidate = scope_key == "search"
+    if _filters_active(prepared):
+        matched = sum(
+            1
+            for person in scoped
+            if _staff_passes_filters(person, prepared, candidate=is_candidate)
+        )
+    else:
+        matched = len(scoped)
+    return {
+        "ok": True,
+        "matched": matched,
+        "scope_total": len(scoped),
+        "save_total": int(
+            (entry.get("meta") or {}).get("save_total") or len(entry.get("staff") or [])
+        ),
+        "search_total": int((entry.get("meta") or {}).get("search_total") or 0),
+        "scope": scope_key,
+        "filters_active": _filters_active(prepared),
+        "managed_club_name": (entry.get("meta") or {}).get("managed_club_name"),
+        "kind": "staff",
+    }
+
+
+def _take_preloaded_export_staff(
+    save_path: str,
+    *,
+    scope: str,
+    filters: dict[str, Any] | None,
+) -> list[Any] | None:
+    path = Path(save_path).expanduser()
+    if not path.is_file():
+        return None
+    key = _preload_cache_key(path)
+    with _staff_preload_lock:
+        entry = _staff_preload_cache
+    if not entry or entry.get("key") != key:
+        return None
+
+    scope_key = _normalize_staff_scope(scope)
+    if scope_key == "club" and entry.get("managed_club_uid") is None:
+        raise ValueError(
+            "No managed club in this save (between jobs?). "
+            "Use All staff or Staff search instead."
+        )
+    prepared = prepare_filters(filters)
+    by_scope = entry.get("by_scope") or {}
+    scoped = list(by_scope.get(scope_key) or [])
+    is_candidate = scope_key == "search"
+    if _filters_active(prepared):
+        return [
+            person
+            for person in scoped
+            if _staff_passes_filters(person, prepared, candidate=is_candidate)
+        ]
+    return scoped
+
+
+def export_staff_csv(
+    save_path: str,
+    *,
+    scope: str = "club",
+    filters: dict[str, Any] | None = None,
+) -> tuple[str, dict[str, Any]]:
+    """Return ``(csv_text, meta)`` for staff (``;`` delimiter)."""
+    import fmsave
+    from services.export_library import classify_eligibility
+
+    path = Path(save_path).expanduser()
+    if not path.is_file():
+        raise FileNotFoundError(f"Save file not found: {path}")
+
+    scope_key = _normalize_staff_scope(scope)
+    prepared = prepare_filters(filters)
+    started = time.perf_counter()
+    competition_names = competition_name_map() or None
+
+    import services.compute_progress as compute_progress
+
+    compute_progress.update(phase="Opening save…", done=0, total=0)
+
+    reused = _take_preloaded_export_staff(
+        str(path),
+        scope=scope_key,
+        filters=prepared,
+    )
+    from_preload = reused is not None
+
+    game_date: date | None = None
+    game_label = ""
+    game_build = ""
+    known_build: bool | None = None
+    person_list: list[Any] = []
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with fmsave.open(path, competition_names=competition_names) as career_save:
+            info = career_save.info
+            game_date = info.game_date
+            game_label = str(getattr(info, "game", "") or "")
+            game_build = str(getattr(info, "build", "") or "")
+            known_build = getattr(info, "known_build", None)
+
+            if from_preload:
+                person_list = reused or []
+                compute_progress.update(
+                    phase="Using preloaded staff…",
+                    done=len(person_list),
+                    total=len(person_list),
+                )
+            elif scope_key == "search":
+                compute_progress.update(phase="Loading staff search…")
+                try:
+                    people = career_save.staff_candidates()
+                except (fmsave.ReaderCheckError, fmsave.UnsupportedGameError) as exc:
+                    raise ValueError(f"Could not read staff search: {exc}") from exc
+                if _filters_active(prepared):
+                    person_list = [
+                        p
+                        for p in people
+                        if _staff_passes_filters(p, prepared, candidate=True)
+                    ]
+                else:
+                    person_list = list(people)
+            else:
+                compute_progress.update(phase="Loading staff…")
+                try:
+                    staff_table = career_save.staff()
+                except (fmsave.ReaderCheckError, fmsave.UnsupportedGameError) as exc:
+                    raise ValueError(f"Could not read staff table: {exc}") from exc
+                if scope_key == "club":
+                    managed = career_save.managed_clubs()
+                    if not managed:
+                        raise ValueError(
+                            "No managed club in this save (between jobs?). "
+                            "Use All staff or Staff search instead."
+                        )
+                    club_uid = managed[0].club_uid
+                    people = staff_table.where(club_uid=club_uid)
+                else:
+                    people = staff_table
+                if _filters_active(prepared):
+                    person_list = [
+                        p
+                        for p in people
+                        if _staff_passes_filters(p, prepared, candidate=False)
+                    ]
+                else:
+                    person_list = list(people)
+
+    rows: list[dict[str, str]] = []
+    total = len(person_list)
+    step = _progress_step(total)
+    compute_progress.update(phase="Exporting staff…", done=0, total=total)
+    builder = (
+        _staff_row_from_candidate if scope_key == "search" else _staff_row_from_employed
+    )
+    for idx, person in enumerate(person_list, start=1):
+        row = builder(person)
+        if row is not None:
+            rows.append(row)
+        if idx == 1 or idx == total or idx % step == 0:
+            compute_progress.tick(idx, total, phase="Exporting staff…")
+
+    if not rows:
+        raise ValueError("No staff matched the selected scope/filters.")
+
+    compute_progress.update(phase="Writing CSV…", done=len(rows), total=len(rows))
+    frame = pd.DataFrame(rows, columns=list(_STAFF_CSV_COLUMNS))
+    buffer = io.StringIO()
+    frame.to_csv(buffer, sep=";", index=False)
+    csv_text = buffer.getvalue()
+
+    eligibility = classify_eligibility(csv_text)
+    elapsed_ms = int((time.perf_counter() - started) * 1000)
+    meta: dict[str, Any] = {
+        "row_count": len(rows),
+        "column_count": len(_STAFF_CSV_COLUMNS),
+        "elapsed_ms": elapsed_ms,
+        "scope": scope_key,
+        "kind": "staff",
+        "filters_active": _filters_active(prepared),
+        "staff_from_preload": from_preload,
+        "save_path": str(path),
+        "game_date": game_date.isoformat() if game_date else None,
+        "game": game_label or None,
+        "build": game_build or None,
+        "known_build": known_build,
+        "eligibility": eligibility,
+        "mapped_columns": list(_STAFF_CSV_COLUMNS),
+        "blank_columns": [],
+        "filename": _staff_export_filename(scope_key, path, game_date),
+    }
+    return csv_text, meta

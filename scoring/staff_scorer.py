@@ -86,18 +86,22 @@ def band_for_value(value: Any) -> str:
     return DEFAULT_BAND_ID
 
 
-def parse_attr_value(value: Any) -> float | None:
-    """Parse a 1–20 attribute. Blank / band ids resolve to a numeric score."""
+def parse_attr_value(value: Any, *, default_blank: bool = True) -> float | None:
+    """Parse a 1–20 attribute.
+
+    When ``default_blank`` is True (manual calculator), blank / invalid values
+    become 1.0. When False (export batch scoring), blanks stay missing.
+    """
     if value is None or value == "":
-        return 1.0
+        return 1.0 if default_blank else None
     if isinstance(value, str) and value in _BAND_BY_ID:
         return band_score(value)
     try:
         num = float(value)
     except (TypeError, ValueError):
-        return 1.0
+        return 1.0 if default_blank else None
     if num != num:  # NaN
-        return 1.0
+        return 1.0 if default_blank else None
     return max(1.0, min(20.0, num))
 
 
@@ -106,11 +110,13 @@ def score_role(
     attrs: dict[str, Any],
     *,
     require_all: bool = False,
+    omit_missing: bool = False,
 ) -> dict[str, Any]:
     """Weighted average for one role.
 
-    Blank attributes count as 1. ``require_all`` still withholds a score when a
-    weighted attribute cannot be read as a number and was not defaulted.
+    Blank attributes count as 1 unless ``omit_missing`` is True (export path),
+    in which case absent keys and blank cells are excluded from the average.
+    ``require_all`` withholds a score when any weighted attribute is missing.
     """
     weights = role_weights(role_id)
     labels = attribute_map()
@@ -123,7 +129,23 @@ def score_role(
     for attr_id, weight in weights.items():
         meta = labels.get(attr_id) or {}
         label = str(meta.get("label") or attr_id)
-        value = parse_attr_value(attrs.get(attr_id))
+        if omit_missing and attr_id not in attrs:
+            missing.append(attr_id)
+            contributions.append(
+                {
+                    "id": attr_id,
+                    "label": label,
+                    "weight": weight,
+                    "value": None,
+                    "product": None,
+                    "filled": False,
+                }
+            )
+            continue
+        value = parse_attr_value(
+            attrs.get(attr_id),
+            default_blank=not omit_missing,
+        )
         if value is None:
             missing.append(attr_id)
             contributions.append(
@@ -177,12 +199,18 @@ def score_all_roles(
     attrs: dict[str, Any],
     *,
     require_all: bool = False,
+    omit_missing: bool = False,
 ) -> list[dict[str, Any]]:
     role_meta = {r["id"]: r for r in roles()}
     rows: list[dict[str, Any]] = []
     for role in roles():
         role_id = str(role["id"])
-        result = score_role(role_id, attrs, require_all=require_all)
+        result = score_role(
+            role_id,
+            attrs,
+            require_all=require_all,
+            omit_missing=omit_missing,
+        )
         result["label"] = str(role_meta.get(role_id, {}).get("label") or role_id)
         rows.append(result)
     rows.sort(

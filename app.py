@@ -85,6 +85,8 @@ app.layout = dmc.MantineProvider(
         dcc.Store(id="st-parsed-scouting", storage_type="session"),
         dcc.Store(id="sf-parsed", storage_type="session"),
         dcc.Store(id="sf-parsed-historical", storage_type="session"),
+        dcc.Store(id="ss-parsed", storage_type="session"),
+        dcc.Store(id="ss-parsed-scouting", storage_type="session"),
         dcc.Store(
             id="sf-selection",
             data={"starters": [], "subs": []},

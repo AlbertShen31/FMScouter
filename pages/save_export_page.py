@@ -18,13 +18,25 @@ import services.fmsave_export as fms
 register_page(__name__, path="/save-export", name="Save export")
 
 PAGE_TIP = (
-    "Read FM26 or FM27 .fm save(s) with fmsave (0.14.3+) and write Moneyball-shaped CSV(s) "
-    "(attributes + OVERALL season stats + contract finance). Injury columns stay blank. "
+    "Read FM26 or FM27 .fm save(s) with fmsave (0.14.3+). Players → Moneyball CSV "
+    "(attributes + OVERALL season stats + contract finance). Staff → Staff scores CSV "
+    "(identity + staff attributes). Injury columns stay blank on player exports. "
     "FM27 field meanings stay unconfirmed in fmsave; Pressures columns are empty on FM27. "
     "Choosing save(s) preloads the first for live filter counts; Generate exports every "
     "selected save with the same scope/filters. CSVs always go to Uploads (precompute "
-    "continues in the background); optionally download a CSV (or a zip for multiple)."
+    "continues in the background for player files); optionally download a CSV (or a zip)."
 )
+
+_KIND_OPTIONS = [
+    {"label": "Players", "value": "players"},
+    {"label": "Staff", "value": "staff"},
+]
+
+_STAFF_SCOPE_OPTIONS = [
+    {"label": "Managed club", "value": "club"},
+    {"label": "All staff", "value": "all"},
+    {"label": "Staff search", "value": "search"},
+]
 
 
 def _as_list(value) -> list:
@@ -119,8 +131,8 @@ def layout(**_kwargs):
             ),
             html.H4("Save export", className="mb-2"),
             html.P(
-                "Generate Moneyball-compatible CSV(s) from FM26 or FM27 save(s) for Role "
-                "scores, Player stats, and Squad finance. Requires fmsave 0.14.3+.",
+                "Generate CSV(s) from FM26 or FM27 save(s) for Role scores, Player stats, "
+                "Squad finance, or Staff scores. Requires fmsave 0.14.3+.",
                 className="text-muted mb-3",
             ),
             html.Div(
@@ -156,13 +168,47 @@ def layout(**_kwargs):
                                         _default_path_hint(),
                                         className="text-muted small mb-3",
                                     ),
-                                    html.Label("Player scope", className="rs-field-label"),
+                                    html.Label("Export kind", className="rs-field-label"),
                                     dmc.SegmentedControl(
-                                        id="sx-scope",
-                                        value="squad",
-                                        data=_SCOPE_OPTIONS,
+                                        id="sx-kind",
+                                        value="players",
+                                        data=_KIND_OPTIONS,
                                         fullWidth=True,
                                         className="sx-scope-control mb-3",
+                                    ),
+                                    html.Div(
+                                        [
+                                            html.Label(
+                                                "Player scope",
+                                                className="rs-field-label",
+                                                id="sx-scope-label",
+                                            ),
+                                            dmc.SegmentedControl(
+                                                id="sx-scope",
+                                                value="squad",
+                                                data=_SCOPE_OPTIONS,
+                                                fullWidth=True,
+                                                className="sx-scope-control mb-3",
+                                            ),
+                                        ],
+                                        id="sx-player-scope-wrap",
+                                    ),
+                                    html.Div(
+                                        [
+                                            html.Label(
+                                                "Staff scope",
+                                                className="rs-field-label",
+                                            ),
+                                            dmc.SegmentedControl(
+                                                id="sx-staff-scope",
+                                                value="club",
+                                                data=_STAFF_SCOPE_OPTIONS,
+                                                fullWidth=True,
+                                                className="sx-scope-control mb-3",
+                                            ),
+                                        ],
+                                        id="sx-staff-scope-wrap",
+                                        hidden=True,
                                     ),
                                     html.Div(
                                         [
@@ -173,8 +219,11 @@ def layout(**_kwargs):
                                                         className="sx-filters-title",
                                                     ),
                                                     html.Span(
-                                                        "Apply to every selected save "
-                                                        "(Managed squad or All players)",
+                                                        id="sx-filters-subtitle",
+                                                        children=(
+                                                            "Apply to every selected save "
+                                                            "(Managed squad or All players)"
+                                                        ),
                                                         className="sx-filters-subtitle",
                                                     ),
                                                 ],
@@ -195,7 +244,7 @@ def layout(**_kwargs):
                                                                         label="Age min",
                                                                         value=None,
                                                                         min=15,
-                                                                        max=45,
+                                                                        max=80,
                                                                         hideControls=False,
                                                                         debounce=300,
                                                                     ),
@@ -204,27 +253,33 @@ def layout(**_kwargs):
                                                                         label="Age max",
                                                                         value=None,
                                                                         min=15,
-                                                                        max=45,
+                                                                        max=80,
                                                                         hideControls=False,
                                                                         debounce=300,
                                                                     ),
-                                                                    dmc.Select(
-                                                                        id="sx-height-min",
-                                                                        label="Height min",
-                                                                        data=_HEIGHT_OPTIONS,
-                                                                        value=_HEIGHT_MIN_DEFAULT,
-                                                                        searchable=True,
-                                                                        allowDeselect=False,
-                                                                        debounce=300,
-                                                                    ),
-                                                                    dmc.Select(
-                                                                        id="sx-height-max",
-                                                                        label="Height max",
-                                                                        data=_HEIGHT_OPTIONS,
-                                                                        value=_HEIGHT_MAX_DEFAULT,
-                                                                        searchable=True,
-                                                                        allowDeselect=False,
-                                                                        debounce=300,
+                                                                    html.Div(
+                                                                        [
+                                                                            dmc.Select(
+                                                                                id="sx-height-min",
+                                                                                label="Height min",
+                                                                                data=_HEIGHT_OPTIONS,
+                                                                                value=_HEIGHT_MIN_DEFAULT,
+                                                                                searchable=True,
+                                                                                allowDeselect=False,
+                                                                                debounce=300,
+                                                                            ),
+                                                                            dmc.Select(
+                                                                                id="sx-height-max",
+                                                                                label="Height max",
+                                                                                data=_HEIGHT_OPTIONS,
+                                                                                value=_HEIGHT_MAX_DEFAULT,
+                                                                                searchable=True,
+                                                                                allowDeselect=False,
+                                                                                debounce=300,
+                                                                            ),
+                                                                        ],
+                                                                        id="sx-height-filters",
+                                                                        className="sx-height-filters",
                                                                     ),
                                                                 ],
                                                                 className="sx-filter-fields sx-filter-fields-limits",
@@ -247,15 +302,18 @@ def layout(**_kwargs):
                                                                         debounce=300,
                                                                         className="sx-filter-club-contains",
                                                                     ),
-                                                                    dmc.MultiSelect(
-                                                                        id="sx-club-nations",
-                                                                        label="Club nation (Based In)",
-                                                                        data=_NATION_OPTIONS,
-                                                                        value=[],
-                                                                        searchable=True,
-                                                                        clearable=True,
-                                                                        placeholder="Any",
-                                                                        debounce=300,
+                                                                    html.Div(
+                                                                        dmc.MultiSelect(
+                                                                            id="sx-club-nations",
+                                                                            label="Club nation (Based In)",
+                                                                            data=_NATION_OPTIONS,
+                                                                            value=[],
+                                                                            searchable=True,
+                                                                            clearable=True,
+                                                                            placeholder="Any",
+                                                                            debounce=300,
+                                                                        ),
+                                                                        id="sx-club-nations-wrap",
                                                                     ),
                                                                     dmc.MultiSelect(
                                                                         id="sx-player-nations",
@@ -296,6 +354,7 @@ def layout(**_kwargs):
                                                                 className="sx-filter-hint mb-0",
                                                             ),
                                                         ],
+                                                        id="sx-pos-filters",
                                                         className="sx-filter-group",
                                                     ),
                                                 ],
@@ -308,7 +367,7 @@ def layout(**_kwargs):
                                     html.Div(
                                         id="sx-match-count",
                                         className="sx-match-count mb-3",
-                                        children="Select save(s) to preload players and preview export size.",
+                                        children="Select save(s) to preload and preview export size.",
                                     ),
                                     html.Hr(className="my-3"),
                                     dmc.Checkbox(
@@ -388,6 +447,25 @@ def _filters_payload(
     }
 
 
+def _staff_filters_payload(
+    age_min,
+    age_max,
+    club_contains,
+    player_nations,
+) -> dict:
+    """Staff filters omit height / positions / club-nation (player-only)."""
+    return {
+        "age_min": age_min,
+        "age_max": age_max,
+        "club_contains": club_contains or "",
+        "nation_ids": _parse_nation_ids(player_nations),
+    }
+
+
+def _is_staff_kind(kind) -> bool:
+    return str(kind or "").strip().lower() == "staff"
+
+
 def _preload_status_children(meta: dict) -> list:
     club = meta.get("managed_club_name")
     club_bit = f" · managed club: {club}" if club else " · no managed club"
@@ -399,11 +477,19 @@ def _preload_status_children(meta: dict) -> list:
     if meta.get("game_date"):
         game_bits.append(str(meta["game_date"]))
     game_line = " · ".join(game_bits)
-    summary = (
-        f"Preloaded {meta.get('save_total', 0):,} players "
-        f"({meta.get('squad_total', 0):,} in managed squad) "
-        f"in {meta.get('elapsed_ms', 0)} ms{club_bit}."
-    )
+    if meta.get("kind") == "staff":
+        summary = (
+            f"Preloaded {meta.get('save_total', 0):,} employed staff "
+            f"({meta.get('squad_total', 0):,} at managed club; "
+            f"{meta.get('search_total', 0):,} staff search) "
+            f"in {meta.get('elapsed_ms', 0)} ms{club_bit}."
+        )
+    else:
+        summary = (
+            f"Preloaded {meta.get('save_total', 0):,} players "
+            f"({meta.get('squad_total', 0):,} in managed squad) "
+            f"in {meta.get('elapsed_ms', 0)} ms{club_bit}."
+        )
     children = [html.P(summary, className="mb-2")]
     if game_line:
         children.append(html.P(game_line, className="text-muted small mb-0"))
@@ -416,35 +502,52 @@ def _match_count_children(
     preload: dict | None = None,
     path_count: int = 1,
 ):
+    unit = "staff" if (result or {}).get("kind") == "staff" or (
+        preload or {}
+    ).get("kind") == "staff" else "players"
     if not preload or not preload.get("ok"):
         if preload and preload.get("error"):
             return html.Span(
                 str(preload.get("error")),
                 className="sx-match-count-error",
             )
-        return "Select save(s) to preload players and preview export size."
+        return f"Select save(s) to preload {unit} and preview export size."
     if not result:
         return "Adjust scope or filters to preview export size."
     if not result.get("ok"):
         return html.Span(
-            str(result.get("error") or "Could not count players."),
+            str(result.get("error") or f"Could not count {unit}."),
             className="sx-match-count-error",
         )
     matched = int(result.get("matched") or 0)
     scope_total = int(result.get("scope_total") or 0)
     save_total = int(result.get("save_total") or 0)
-    scope_label = (
-        "Managed squad" if result.get("scope") == "squad" else "All players"
-    )
+    scope = result.get("scope")
+    if unit == "staff":
+        scope_label = {
+            "club": "Managed club",
+            "all": "All staff",
+            "search": "Staff search",
+        }.get(str(scope), "Staff")
+        pool = (
+            f"{int(result.get('search_total') or save_total):,} search"
+            if scope == "search"
+            else f"{save_total:,} employed"
+        )
+    else:
+        scope_label = (
+            "Managed squad" if scope == "squad" else "All players"
+        )
+        pool = f"{save_total:,} in save"
     if result.get("filters_active"):
         text = (
-            f"Export will process {matched:,} of {scope_total:,} players "
-            f"({scope_label}; {save_total:,} in save)."
+            f"Export will process {matched:,} of {scope_total:,} {unit} "
+            f"({scope_label}; {pool})."
         )
     else:
         text = (
-            f"Export will process {matched:,} players "
-            f"({scope_label}; {save_total:,} in save)."
+            f"Export will process {matched:,} {unit} "
+            f"({scope_label}; {pool})."
         )
     if path_count > 1:
         first_name = Path(str(preload.get("save_path") or "")).name or "first save"
@@ -460,8 +563,9 @@ def _batch_status_children(results: list[dict], *, uploads_notes: list[str]) -> 
     children: list = [html.P(lines[0], className="mb-2")]
     for meta, note in zip(results, uploads_notes):
         name = meta.get("source_name") or meta.get("filename") or "export.csv"
+        unit = "staff" if meta.get("kind") == "staff" else "players"
         summary = (
-            f"{name}: {meta.get('row_count', 0):,} players · "
+            f"{name}: {meta.get('row_count', 0):,} {unit} · "
             f"{meta.get('elapsed_ms', 0)} ms · scope={meta.get('scope')}"
             + (" · filters on" if meta.get("filters_active") else "")
         )
@@ -477,6 +581,7 @@ def _status_children(meta: dict, *, uploads_note: str = "") -> list:
         ("Role scores", elig.get("role_scores")),
         ("Player stats", elig.get("stats")),
         ("Squad finance", elig.get("squad_finance")),
+        ("Staff scores", elig.get("staff_scores")),
     ]
     flag_spans = []
     for label, ok in flags:
@@ -495,23 +600,58 @@ def _status_children(meta: dict, *, uploads_note: str = "") -> list:
     if meta.get("known_build") is False:
         game_bits.append("unverified build")
     game_line = " · ".join(game_bits)
+    unit = "staff" if meta.get("kind") == "staff" else "players"
+    reused = meta.get("staff_from_preload") if unit == "staff" else meta.get(
+        "players_from_preload"
+    )
     summary = (
-        f"{meta.get('row_count', 0)} players · {meta.get('column_count', 0)} columns · "
+        f"{meta.get('row_count', 0)} {unit} · {meta.get('column_count', 0)} columns · "
         f"{meta.get('elapsed_ms', 0)} ms · scope={meta.get('scope')}"
         + (" · filters on" if meta.get("filters_active") else "")
-        + (" · reused preload" if meta.get("players_from_preload") else "")
+        + (" · reused preload" if reused else "")
     )
     if game_line:
         summary = f"{summary} · {game_line}"
-    return [
+    children = [
         html.P(summary, className="mb-2"),
         html.Div(flag_spans, className="mb-2"),
-        html.P(
-            f"Blank / unavailable: {blank}",
-            className="text-muted small mb-2",
-        ),
-        html.P(uploads_note, className="mb-0") if uploads_note else html.Span(),
     ]
+    if blank:
+        children.append(
+            html.P(
+                f"Blank / unavailable: {blank}",
+                className="text-muted small mb-2",
+            )
+        )
+    children.append(
+        html.P(uploads_note, className="mb-0") if uploads_note else html.Span()
+    )
+    return children
+
+
+@callback(
+    Output("sx-player-scope-wrap", "hidden"),
+    Output("sx-staff-scope-wrap", "hidden"),
+    Output("sx-height-filters", "hidden"),
+    Output("sx-club-nations-wrap", "hidden"),
+    Output("sx-pos-filters", "hidden"),
+    Output("sx-filters-subtitle", "children"),
+    Input("sx-kind", "value"),
+)
+def sx_toggle_kind(kind):
+    staff = _is_staff_kind(kind)
+    return (
+        staff,  # hide player scope
+        not staff,  # hide staff scope
+        staff,  # hide height
+        staff,  # hide club nations
+        staff,  # hide positions
+        (
+            "Apply to every selected save (Managed club / All staff / Staff search)"
+            if staff
+            else "Apply to every selected save (Managed squad or All players)"
+        ),
+    )
 
 
 clientside_callback(
@@ -652,9 +792,10 @@ def sx_browse(n_clicks, current_paths, current_path, pick_rev):
     Output("sx-status", "children"),
     Input("sx-paths", "data"),
     Input("sx-pick-rev", "data"),
+    Input("sx-kind", "value"),
     prevent_initial_call=True,
 )
-def sx_preload_save(paths, _pick_rev):
+def sx_preload_save(paths, _pick_rev, kind):
     resolved = _resolve_save_paths(paths)
     if not resolved:
         return None, "Ready."
@@ -664,6 +805,7 @@ def sx_preload_save(paths, _pick_rev):
     save_path = resolved[0]
     name = Path(save_path).name
     total_files = len(resolved)
+    staff = _is_staff_kind(kind)
     compute_progress.begin(
         "Preloading save…",
         phase="Opening save…",
@@ -673,7 +815,11 @@ def sx_preload_save(paths, _pick_rev):
     )
     try:
         try:
-            meta = fms.preload_save_players(save_path)
+            meta = (
+                fms.preload_save_staff(save_path)
+                if staff
+                else fms.preload_save_players(save_path)
+            )
         except ImportError as exc:
             err = {
                 "ok": False,
@@ -705,7 +851,9 @@ def sx_preload_save(paths, _pick_rev):
     Output("sx-match-count", "children"),
     Input("sx-preload", "data"),
     Input("sx-paths", "data"),
+    Input("sx-kind", "value"),
     Input("sx-scope", "value"),
+    Input("sx-staff-scope", "value"),
     Input("sx-age-min", "value"),
     Input("sx-age-max", "value"),
     Input("sx-height-min", "value"),
@@ -718,7 +866,9 @@ def sx_preload_save(paths, _pick_rev):
 def sx_match_count(
     preload,
     paths,
+    kind,
     scope,
+    staff_scope,
     age_min,
     age_max,
     height_min,
@@ -736,22 +886,36 @@ def sx_match_count(
             path_count=max(1, path_count),
         )
     save_path = preload.get("save_path") or ""
-    filters = _filters_payload(
-        age_min,
-        age_max,
-        height_min,
-        height_max,
-        club_contains,
-        club_nations,
-        player_nations,
-        pos_groups,
-    )
+    staff = _is_staff_kind(kind)
+    # Kind flipped before preload finished — wait for matching preload.
+    if staff and preload.get("kind") != "staff":
+        return "Preloading staff for the selected kind…"
+    if not staff and preload.get("kind") == "staff":
+        return "Preloading players for the selected kind…"
     try:
-        result = fms.count_matching_players(
-            save_path,
-            scope=scope if scope in {"squad", "all"} else "squad",
-            filters=filters,
-        )
+        if staff:
+            result = fms.count_matching_staff(
+                save_path,
+                scope=staff_scope if staff_scope in {"club", "all", "search"} else "club",
+                filters=_staff_filters_payload(
+                    age_min, age_max, club_contains, player_nations
+                ),
+            )
+        else:
+            result = fms.count_matching_players(
+                save_path,
+                scope=scope if scope in {"squad", "all"} else "squad",
+                filters=_filters_payload(
+                    age_min,
+                    age_max,
+                    height_min,
+                    height_max,
+                    club_contains,
+                    club_nations,
+                    player_nations,
+                    pos_groups,
+                ),
+            )
     except LookupError:
         return "Save preload expired — choose the save again."
     except Exception as exc:  # noqa: BLE001
@@ -770,7 +934,9 @@ def sx_match_count(
     Input("sx-generate", "n_clicks"),
     State("sx-paths", "data"),
     State("sx-path", "value"),
+    State("sx-kind", "value"),
     State("sx-scope", "value"),
+    State("sx-staff-scope", "value"),
     State("sx-age-min", "value"),
     State("sx-age-max", "value"),
     State("sx-height-min", "value"),
@@ -787,7 +953,9 @@ def sx_generate(
     n_clicks,
     paths,
     path_label,
+    kind,
     scope,
+    staff_scope,
     age_min,
     age_max,
     height_min,
@@ -809,17 +977,24 @@ def sx_generate(
             html.P("Choose .fm save file(s) first.", className="text-danger mb-0"),
             next_rev,
         )
-    scope_key = scope if scope in {"squad", "all"} else "squad"
-    filters = _filters_payload(
-        age_min,
-        age_max,
-        height_min,
-        height_max,
-        club_contains,
-        club_nations,
-        player_nations,
-        pos_groups,
-    )
+    staff = _is_staff_kind(kind)
+    if staff:
+        scope_key = staff_scope if staff_scope in {"club", "all", "search"} else "club"
+        filters = _staff_filters_payload(
+            age_min, age_max, club_contains, player_nations
+        )
+    else:
+        scope_key = scope if scope in {"squad", "all"} else "squad"
+        filters = _filters_payload(
+            age_min,
+            age_max,
+            height_min,
+            height_max,
+            club_contains,
+            club_nations,
+            player_nations,
+            pos_groups,
+        )
     total_files = len(resolved)
     compute_progress.begin(
         "Exporting saves…" if total_files > 1 else "Reading save…",
@@ -843,11 +1018,18 @@ def sx_generate(
                 total=0,
             )
             try:
-                csv_text, meta = fms.export_moneyball_csv(
-                    save_path,
-                    scope=scope_key,
-                    filters=filters,
-                )
+                if staff:
+                    csv_text, meta = fms.export_staff_csv(
+                        save_path,
+                        scope=scope_key,
+                        filters=filters,
+                    )
+                else:
+                    csv_text, meta = fms.export_moneyball_csv(
+                        save_path,
+                        scope=scope_key,
+                        filters=filters,
+                    )
             except ImportError as exc:
                 return (
                     no_update,
@@ -872,7 +1054,11 @@ def sx_generate(
                 **meta,
                 "source_name": name,
             }
-            filename = meta.get("filename") or f"fmsave_export_{idx}.csv"
+            filename = meta.get("filename") or (
+                f"fmsave_staff_export_{idx}.csv"
+                if staff
+                else f"fmsave_export_{idx}.csv"
+            )
             # Keep zip member names unique when scopes collide.
             if any(existing == filename for existing, _ in csv_by_name):
                 stem = Path(filename).stem
@@ -896,21 +1082,28 @@ def sx_generate(
                     export_source=lib.EXPORT_SOURCE_FMSAVE,
                     eligibility=meta.get("eligibility"),
                     player_count=meta.get("row_count"),
-                    precompute="async",
+                    precompute="async" if not staff else False,
                 )
                 pages = ", ".join(entry.get("pages") or []) or "none"
-                uploads_note = (
-                    f"Saved to Uploads as “{entry.get('display_name')}” "
-                    f"(id={entry.get('id')}; pages: {pages}). "
-                    "Precompute running in the background."
-                )
+                if staff:
+                    uploads_note = (
+                        f"Saved to Uploads as “{entry.get('display_name')}” "
+                        f"(id={entry.get('id')}; pages: {pages})."
+                    )
+                else:
+                    uploads_note = (
+                        f"Saved to Uploads as “{entry.get('display_name')}” "
+                        f"(id={entry.get('id')}; pages: {pages}). "
+                        "Precompute running in the background."
+                    )
             except Exception as exc:  # noqa: BLE001
                 uploads_note = f"Export built, but Uploads save failed: {exc}"
 
             results.append(meta)
             uploads_notes.append(uploads_note)
+            unit = "staff" if staff else "players"
             compute_progress.update(
-                phase=f"Exported ({int(meta.get('row_count') or 0):,} players)",
+                phase=f"Exported ({int(meta.get('row_count') or 0):,} {unit})",
                 context=name,
                 message=name,
                 file_done=idx,

@@ -31,6 +31,7 @@ PAGE_LABELS = {
     "role_scores": "Role scores",
     "stats": "Player stats",
     "squad_finance": "Squad finance",
+    "staff_scores": "Staff scores",
 }
 
 KIND_SINGLE = "single"
@@ -148,33 +149,49 @@ def _has_fees(header: list[str]) -> bool:
 
 def classify_eligibility(text: str) -> dict[str, Any]:
     """Return page eligibility flags from CSV text (header-based)."""
+    from scoring.staff_export import has_staff_attribute_columns
+
     header = _read_header(text)
     has_name = _has_name_column(header)
     has_attrs = _has_attribute_columns(header)
+    has_staff_attrs = has_staff_attribute_columns(header)
     has_stats = _has_stats_columns(header)
     has_info = _has_player_info(header)
     has_sal = _has_salary(header)
     has_tv = _has_transfer_value(header)
     has_fee = _has_fees(header)
 
-    role_ok = has_name and has_attrs and has_info
+    has_position = _has_aliases(
+        header, IDENTITY.get("Position", ["Position"])
+    ) or _has_aliases(header, IDENTITY.get("BestPos", ["Best Pos"]))
+    # Staff coaching headers overlap player ATTR_MAP names (Attacking, …).
+    # Require a position column before treating a staff-shaped file as Role scores.
+    role_ok = (
+        has_name
+        and has_attrs
+        and has_info
+        and (not has_staff_attrs or has_position)
+    )
     stats_ok = has_name and has_stats and has_info
     finance_ok = has_name and has_sal and has_fee and has_info
+    staff_ok = has_name and has_staff_attrs
 
     notes: list[str] = []
     if not has_name:
         notes.append("Missing Name/Player")
-    if has_name and not has_info:
+    if has_name and not has_info and not staff_ok:
         notes.append("Limited player info (need Club/Age/Position)")
-    if has_name and not has_attrs and not has_stats and not has_sal:
-        notes.append("No attributes, stats, or salary columns")
+    if has_name and not has_attrs and not has_stats and not has_sal and not has_staff_attrs:
+        notes.append("No attributes, stats, salary, or staff columns")
 
     return {
         "role_scores": role_ok,
         "stats": stats_ok,
         "squad_finance": finance_ok,
+        "staff_scores": staff_ok,
         "has_name": has_name,
         "has_attributes": has_attrs,
+        "has_staff_attributes": has_staff_attrs,
         "has_stats": has_stats,
         "has_player_info": has_info,
         "has_salary": has_sal,
@@ -187,6 +204,7 @@ def classify_eligibility(text: str) -> dict[str, Any]:
                 ("role_scores", role_ok),
                 ("stats", stats_ok),
                 ("squad_finance", finance_ok),
+                ("staff_scores", staff_ok),
             )
             if ok
         ],
@@ -806,6 +824,7 @@ def save_upload(
         "role_scores",
         "stats",
         "squad_finance",
+        "staff_scores",
         "has_attributes",
         "has_stats",
         "has_salary",
@@ -848,7 +867,9 @@ def save_upload(
         "role_scores": elig["role_scores"],
         "stats": elig["stats"],
         "squad_finance": elig["squad_finance"],
+        "staff_scores": elig.get("staff_scores", False),
         "has_attributes": elig["has_attributes"],
+        "has_staff_attributes": elig.get("has_staff_attributes", False),
         "has_stats": elig["has_stats"],
         "has_salary": elig["has_salary"],
         "has_transfer_value": elig["has_transfer_value"],

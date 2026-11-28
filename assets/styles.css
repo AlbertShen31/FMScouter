@@ -12223,3 +12223,25 @@ body[data-theme="light"] .cr-stage-card {
     text-align: center;
     line-height: 1.35;
 }
+
+.ss-page-mode {
+    max-width: 20rem;
+    margin-top: 0.75rem;
+}
+
+.ss-browse-filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 0.75rem 1rem;
+    align-items: end;
+}
+
+.ss-browse-filters .rs-search {
+    grid-column: 1 / -1;
+}
+
+html[data-theme="light"] .ss-browse-panel .rs-section-card,
+body[data-theme="light"] .ss-browse-panel .rs-section-card {
+    background: var(--app-card);
+    color: var(--app-text);
+}
