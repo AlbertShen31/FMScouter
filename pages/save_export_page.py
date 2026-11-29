@@ -35,7 +35,6 @@ _KIND_OPTIONS = [
 _STAFF_SCOPE_OPTIONS = [
     {"label": "Managed club", "value": "club"},
     {"label": "All staff", "value": "all"},
-    {"label": "Staff search", "value": "search"},
 ]
 
 
@@ -479,9 +478,8 @@ def _preload_status_children(meta: dict) -> list:
     game_line = " · ".join(game_bits)
     if meta.get("kind") == "staff":
         summary = (
-            f"Preloaded {meta.get('save_total', 0):,} employed staff "
-            f"({meta.get('squad_total', 0):,} at managed club; "
-            f"{meta.get('search_total', 0):,} staff search) "
+            f"Preloaded {meta.get('search_total', 0):,} staff profiles "
+            f"({meta.get('squad_total', 0):,} at managed club) "
             f"in {meta.get('elapsed_ms', 0)} ms{club_bit}."
         )
     else:
@@ -527,12 +525,11 @@ def _match_count_children(
         scope_label = {
             "club": "Managed club",
             "all": "All staff",
-            "search": "Staff search",
         }.get(str(scope), "Staff")
         pool = (
-            f"{int(result.get('search_total') or save_total):,} search"
-            if scope == "search"
-            else f"{save_total:,} employed"
+            f"{int(result.get('search_total') or save_total):,} in search pool"
+            if scope == "all"
+            else f"{int(result.get('squad_total') or scope_total):,} at managed club"
         )
     else:
         scope_label = (
@@ -647,7 +644,7 @@ def sx_toggle_kind(kind):
         staff,  # hide club nations
         staff,  # hide positions
         (
-            "Apply to every selected save (Managed club / All staff / Staff search)"
+            "Apply to every selected save (Managed club or All staff)"
             if staff
             else "Apply to every selected save (Managed squad or All players)"
         ),

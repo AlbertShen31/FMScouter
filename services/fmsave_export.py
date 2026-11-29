@@ -2151,7 +2151,9 @@ def export_moneyball_csv(
 # Staff export (Staff scores)
 # ---------------------------------------------------------------------------
 
-StaffScope = Literal["club", "all", "search"]
+# ``all`` = staff search / candidates pool (hiring universe).
+# ``club`` = employed staff at the managed club.
+StaffScope = Literal["club", "all"]
 
 # fmsave StaffAttributes field → CSV header(s). goalkeeping expands to the
 # three GK coaching columns the staff scorer expects.
@@ -2225,8 +2227,9 @@ def _normalize_staff_scope(scope: str) -> StaffScope:
     raw = str(scope or "").strip().lower()
     if raw in {"club", "squad", "managed"}:
         return "club"
-    if raw in {"search", "candidates", "candidate"}:
-        return "search"
+    # Former "search" / candidates labels map to All staff.
+    if raw in {"all", "search", "candidates", "candidate"}:
+        return "all"
     return "all"
 
 
@@ -2468,7 +2471,7 @@ def preload_save_staff(save_path: str) -> dict[str, Any]:
             except (fmsave.ReaderCheckError, fmsave.UnsupportedGameError) as exc:
                 raise ValueError(f"Could not read staff table: {exc}") from exc
             compute_progress.update(
-                phase="Loading staff search…",
+                phase="Loading all staff…",
                 done=0,
                 total=0,
             )
@@ -2497,9 +2500,8 @@ def preload_save_staff(save_path: str) -> dict[str, Any]:
         "staff": staff_rows,
         "candidates": candidates,
         "by_scope": {
-            "all": staff_rows,
+            "all": candidates,
             "club": club_staff,
-            "search": candidates,
         },
         "managed_club_uid": managed_club_uid,
         "meta": meta,
@@ -2533,11 +2535,12 @@ def count_matching_staff(
             "ok": False,
             "error": (
                 "No managed club in this save (between jobs?). "
-                "Use All staff or Staff search instead."
+                "Use All staff instead."
             ),
             "matched": 0,
             "scope_total": 0,
             "save_total": int((entry.get("meta") or {}).get("save_total") or 0),
+            "squad_total": 0,
             "scope": scope_key,
             "filters_active": _filters_active(prepared),
             "kind": "staff",
@@ -2545,7 +2548,7 @@ def count_matching_staff(
 
     by_scope = entry.get("by_scope") or {}
     scoped = list(by_scope.get(scope_key) or [])
-    is_candidate = scope_key == "search"
+    is_candidate = scope_key == "all"
     if _filters_active(prepared):
         matched = sum(
             1
@@ -2561,6 +2564,7 @@ def count_matching_staff(
         "save_total": int(
             (entry.get("meta") or {}).get("save_total") or len(entry.get("staff") or [])
         ),
+        "squad_total": int((entry.get("meta") or {}).get("squad_total") or 0),
         "search_total": int((entry.get("meta") or {}).get("search_total") or 0),
         "scope": scope_key,
         "filters_active": _filters_active(prepared),
@@ -2588,12 +2592,12 @@ def _take_preloaded_export_staff(
     if scope_key == "club" and entry.get("managed_club_uid") is None:
         raise ValueError(
             "No managed club in this save (between jobs?). "
-            "Use All staff or Staff search instead."
+            "Use All staff instead."
         )
     prepared = prepare_filters(filters)
     by_scope = entry.get("by_scope") or {}
     scoped = list(by_scope.get(scope_key) or [])
-    is_candidate = scope_key == "search"
+    is_candidate = scope_key == "all"
     if _filters_active(prepared):
         return [
             person
@@ -2655,12 +2659,12 @@ def export_staff_csv(
                     done=len(person_list),
                     total=len(person_list),
                 )
-            elif scope_key == "search":
-                compute_progress.update(phase="Loading staff search…")
+            elif scope_key == "all":
+                compute_progress.update(phase="Loading all staff…")
                 try:
                     people = career_save.staff_candidates()
                 except (fmsave.ReaderCheckError, fmsave.UnsupportedGameError) as exc:
-                    raise ValueError(f"Could not read staff search: {exc}") from exc
+                    raise ValueError(f"Could not read staff search pool: {exc}") from exc
                 if _filters_active(prepared):
                     person_list = [
                         p
@@ -2670,22 +2674,19 @@ def export_staff_csv(
                 else:
                     person_list = list(people)
             else:
-                compute_progress.update(phase="Loading staff…")
+                compute_progress.update(phase="Loading club staff…")
                 try:
                     staff_table = career_save.staff()
                 except (fmsave.ReaderCheckError, fmsave.UnsupportedGameError) as exc:
                     raise ValueError(f"Could not read staff table: {exc}") from exc
-                if scope_key == "club":
-                    managed = career_save.managed_clubs()
-                    if not managed:
-                        raise ValueError(
-                            "No managed club in this save (between jobs?). "
-                            "Use All staff or Staff search instead."
-                        )
-                    club_uid = managed[0].club_uid
-                    people = staff_table.where(club_uid=club_uid)
-                else:
-                    people = staff_table
+                managed = career_save.managed_clubs()
+                if not managed:
+                    raise ValueError(
+                        "No managed club in this save (between jobs?). "
+                        "Use All staff instead."
+                    )
+                club_uid = managed[0].club_uid
+                people = staff_table.where(club_uid=club_uid)
                 if _filters_active(prepared):
                     person_list = [
                         p
@@ -2700,7 +2701,7 @@ def export_staff_csv(
     step = _progress_step(total)
     compute_progress.update(phase="Exporting staff…", done=0, total=total)
     builder = (
-        _staff_row_from_candidate if scope_key == "search" else _staff_row_from_employed
+        _staff_row_from_candidate if scope_key == "all" else _staff_row_from_employed
     )
     for idx, person in enumerate(person_list, start=1):
         row = builder(person)
