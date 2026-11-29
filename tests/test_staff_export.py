@@ -28,6 +28,8 @@ def test_staff_attrs_to_csv_expands_goalkeeping():
         goalkeeping = 14
         attacking = 11
         defending = None
+        possession = 15
+        authority = 9
 
         def to_display_scale(self):
             return self
@@ -38,6 +40,20 @@ def test_staff_attrs_to_csv_expands_goalkeeping():
     assert cells["GK Shot Stopping"] == "14"
     assert cells["Attacking"] == "11"
     assert cells["Defending"] == ""
+    assert cells["Mental"] == "15"
+    assert cells["Level of Discipline"] == "9"
+
+
+def test_parse_possession_authority_aliases():
+    text = (
+        "Name;Unique ID;Judging Player Ability;Judging Player Potential;"
+        "Possession;Authority;Physiotherapy;Attacking\n"
+        "Pat;1;12;11;16;8;5;10\n"
+    )
+    rows = parse_staff_export(text)
+    assert len(rows) == 1
+    assert rows[0]["attrs"]["mental"] == 16.0
+    assert rows[0]["attrs"]["level_of_discipline"] == 8.0
 
 
 def test_parse_staff_export_and_rank_scout():
@@ -82,5 +98,8 @@ def test_classify_eligibility_staff_not_role_scores():
 
 def test_staff_attr_headers_cover_scorer_labels():
     labels = {str(a["label"]) for a in ss.attributes()}
+    # Possession / Authority are fmsave aliases for Mental / Level of Discipline.
     mapped = set(STAFF_ATTR_HEADERS) - {"Possession", "Authority"}
     assert mapped <= labels
+    assert STAFF_ATTR_HEADERS["Possession"] == "mental"
+    assert STAFF_ATTR_HEADERS["Authority"] == "level_of_discipline"

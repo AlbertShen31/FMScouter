@@ -35,9 +35,9 @@ STAFF_ATTR_HEADERS: dict[str, str] = {
     "Physiotherapy": "physiotherapy",
     "Sports Science": "sports_science",
     "Business": "business",
-    # Extra fmsave fields (not in current weights).
-    "Possession": "possession",
-    "Authority": "authority",
+    # fmsave field names (FM renamed these; accept either header).
+    "Possession": "mental",
+    "Authority": "level_of_discipline",
 }
 
 # Probe headers used for library eligibility (distinct from player ATTR_MAP).

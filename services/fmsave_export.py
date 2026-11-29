@@ -2178,8 +2178,10 @@ _STAFF_ATTR_FIELD_TO_CSV: dict[str, tuple[str, ...]] = {
     "analysing_data": ("Analysing Data",),
     "physiotherapy": ("Physiotherapy",),
     "sports_science": ("Sports Science",),
-    "possession": ("Possession",),
-    "authority": ("Authority",),
+    # FM save field names: Possession = former Mental coaching attr;
+    # Authority = former Level of Discipline.
+    "possession": ("Mental",),
+    "authority": ("Level of Discipline",),
 }
 
 _STAFF_CSV_COLUMNS: tuple[str, ...] = (
@@ -2197,6 +2199,7 @@ _STAFF_CSV_COLUMNS: tuple[str, ...] = (
     "Defending",
     "Fitness",
     "Set Pieces",
+    "Mental",
     "Tactical",
     "Technical",
     "Working With Youngsters",
@@ -2205,6 +2208,7 @@ _STAFF_CSV_COLUMNS: tuple[str, ...] = (
     "GK Shot Stopping",
     "Adaptability",
     "Determination",
+    "Level of Discipline",
     "Motivating",
     "People Management",
     "Judging Player Ability",
@@ -2215,8 +2219,6 @@ _STAFF_CSV_COLUMNS: tuple[str, ...] = (
     "Analysing Data",
     "Physiotherapy",
     "Sports Science",
-    "Possession",
-    "Authority",
 )
 
 _staff_preload_cache: dict[str, Any] | None = None
