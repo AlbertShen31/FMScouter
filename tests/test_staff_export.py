@@ -8,7 +8,14 @@ from scoring.staff_export import (
     parse_staff_export,
     score_staff_for_role,
 )
-from services.fmsave_export import _STAFF_ATTR_FIELD_TO_CSV, _staff_attrs_to_csv
+from types import SimpleNamespace
+
+from services.fmsave_export import (
+    _STAFF_ATTR_FIELD_TO_CSV,
+    _is_unhireable_board_job,
+    _staff_attrs_to_csv,
+    _staff_person_is_hireable,
+)
 
 
 SAMPLE_CSV = """Name;Unique ID;Age;Club;Nation;Job;Wage;Judging Player Ability;Judging Player Potential;Judging Staff Ability;Negotiating;Tactical Knowledge;Determination;Attacking;Physiotherapy;People Management;Motivating
@@ -103,3 +110,40 @@ def test_staff_attr_headers_cover_scorer_labels():
     assert mapped <= labels
     assert STAFF_ATTR_HEADERS["Possession"] == "mental"
     assert STAFF_ATTR_HEADERS["Authority"] == "level_of_discipline"
+
+
+def test_board_jobs_are_unhireable():
+    for raw, name in (
+        (4, "CHAIRPERSON"),
+        (6, "DIRECTOR"),
+        (8, "MANAGING_DIRECTOR"),
+        (66, "OWNER"),
+        (70, "PRESIDENT"),
+    ):
+        job = SimpleNamespace(raw=raw, label=SimpleNamespace(name=name, value=raw))
+        assert _is_unhireable_board_job(job)
+    scout = SimpleNamespace(raw=14, label=SimpleNamespace(name="SCOUT", value=14))
+    assert not _is_unhireable_board_job(scout)
+    dof = SimpleNamespace(
+        raw=10, label=SimpleNamespace(name="DIRECTOR_OF_FOOTBALL", value=10)
+    )
+    assert not _is_unhireable_board_job(dof)
+
+
+def test_board_only_candidates_excluded():
+    owner_job = SimpleNamespace(raw=66, label=SimpleNamespace(name="OWNER", value=66))
+    scout_job = SimpleNamespace(raw=14, label=SimpleNamespace(name="SCOUT", value=14))
+    board_only = SimpleNamespace(
+        job=None,
+        appointments=(SimpleNamespace(job=owner_job, club_name="FC"),),
+    )
+    hireable = SimpleNamespace(
+        job=None,
+        appointments=(SimpleNamespace(job=scout_job, club_name="FC"),),
+    )
+    free_agent = SimpleNamespace(job=None, appointments=())
+    employed_owner = SimpleNamespace(job=owner_job, appointments=())
+    assert not _staff_person_is_hireable(board_only, candidate=True)
+    assert _staff_person_is_hireable(hireable, candidate=True)
+    assert _staff_person_is_hireable(free_agent, candidate=True)
+    assert not _staff_person_is_hireable(employed_owner, candidate=False)

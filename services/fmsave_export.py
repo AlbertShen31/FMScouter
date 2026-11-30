@@ -2235,6 +2235,65 @@ def _normalize_staff_scope(scope: str) -> StaffScope:
     return "all"
 
 
+# Board / club-structure roles — not hireable coaching or recruitment staff.
+# StaffJob raw codes: Chairperson 4, Director 6, Managing Director 8, Owner 66, President 70.
+_BOARD_STAFF_JOB_RAW: frozenset[int] = frozenset({4, 6, 8, 66, 70})
+_BOARD_STAFF_JOB_NAMES: frozenset[str] = frozenset(
+    {
+        "CHAIRPERSON",
+        "DIRECTOR",
+        "MANAGING_DIRECTOR",
+        "OWNER",
+        "PRESIDENT",
+    }
+)
+
+
+def _staff_job_raw(job: Any) -> int | None:
+    if job is None:
+        return None
+    raw = getattr(job, "raw", None)
+    if raw is not None:
+        try:
+            return int(raw)
+        except (TypeError, ValueError):
+            return None
+    value = getattr(job, "value", None)
+    if value is not None:
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def _is_unhireable_board_job(job: Any) -> bool:
+    """True for Owner / Director / Chairperson / President / Managing Director."""
+    raw = _staff_job_raw(job)
+    if raw is not None and raw in _BOARD_STAFF_JOB_RAW:
+        return True
+    label = getattr(job, "label", None) if job is not None else None
+    for obj in (label, job):
+        name = getattr(obj, "name", None) if obj is not None else None
+        if name and str(name).upper() in _BOARD_STAFF_JOB_NAMES:
+            return True
+    return False
+
+
+def _staff_person_is_hireable(person: Any, *, candidate: bool = False) -> bool:
+    """Exclude board roles from staff exports (Owner, Directors, Chairperson, …)."""
+    if candidate:
+        appointments = getattr(person, "appointments", None) or ()
+        if not appointments:
+            return True
+        # Keep if any appointment is a hireable football staff job.
+        return any(
+            not _is_unhireable_board_job(getattr(app, "job", None))
+            for app in appointments
+        )
+    return not _is_unhireable_board_job(getattr(person, "job", None))
+
+
 def _staff_job_label(job: Any) -> str:
     if job is None:
         return ""
@@ -2366,6 +2425,10 @@ def _staff_row_from_candidate(person: Any) -> dict[str, str] | None:
 
 def _staff_passes_filters(person: Any, prepared: dict[str, Any], *, candidate: bool = False) -> bool:
     """Age / club-contains / nationality filters for staff (no pos/height)."""
+    if not _staff_person_is_hireable(person, candidate=candidate):
+        return False
+    if not prepared:
+        return True
     age_min = prepared.get("age_min")
     age_max = prepared.get("age_max")
     age = getattr(person, "age", None)
@@ -2394,6 +2457,15 @@ def _staff_passes_filters(person: Any, prepared: dict[str, Any], *, candidate: b
         if nid is None or int(nid) not in nation_ids:
             return False
     return True
+
+
+def _staff_include(person: Any, prepared: dict[str, Any] | None, *, candidate: bool) -> bool:
+    """Hireable + optional filters (board roles always excluded)."""
+    if not _staff_person_is_hireable(person, candidate=candidate):
+        return False
+    if not prepared or not _filters_active(prepared):
+        return True
+    return _staff_passes_filters(person, prepared, candidate=candidate)
 
 
 def _staff_export_filename(
@@ -2482,14 +2554,23 @@ def preload_save_staff(save_path: str) -> dict[str, Any]:
             except (fmsave.ReaderCheckError, fmsave.UnsupportedGameError):
                 candidates = []
 
-    club_staff = _players_for_club(staff_rows, managed_club_uid)
+    club_staff = [
+        person
+        for person in _players_for_club(staff_rows, managed_club_uid)
+        if _staff_person_is_hireable(person, candidate=False)
+    ]
+    hireable_candidates = [
+        person
+        for person in candidates
+        if _staff_person_is_hireable(person, candidate=True)
+    ]
     meta = {
         "ok": True,
         "kind": "staff",
         "save_path": str(path.resolve()),
         "save_total": len(staff_rows),
         "squad_total": len(club_staff),
-        "search_total": len(candidates),
+        "search_total": len(hireable_candidates),
         "managed_club_uid": managed_club_uid,
         "managed_club_name": managed_club_name or None,
         "game_date": game_date.isoformat() if game_date else None,
@@ -2502,7 +2583,7 @@ def preload_save_staff(save_path: str) -> dict[str, Any]:
         "staff": staff_rows,
         "candidates": candidates,
         "by_scope": {
-            "all": candidates,
+            "all": hireable_candidates,
             "club": club_staff,
         },
         "managed_club_uid": managed_club_uid,
@@ -2551,14 +2632,11 @@ def count_matching_staff(
     by_scope = entry.get("by_scope") or {}
     scoped = list(by_scope.get(scope_key) or [])
     is_candidate = scope_key == "all"
-    if _filters_active(prepared):
-        matched = sum(
-            1
-            for person in scoped
-            if _staff_passes_filters(person, prepared, candidate=is_candidate)
-        )
-    else:
-        matched = len(scoped)
+    matched = sum(
+        1
+        for person in scoped
+        if _staff_include(person, prepared, candidate=is_candidate)
+    )
     return {
         "ok": True,
         "matched": matched,
@@ -2600,13 +2678,11 @@ def _take_preloaded_export_staff(
     by_scope = entry.get("by_scope") or {}
     scoped = list(by_scope.get(scope_key) or [])
     is_candidate = scope_key == "all"
-    if _filters_active(prepared):
-        return [
-            person
-            for person in scoped
-            if _staff_passes_filters(person, prepared, candidate=is_candidate)
-        ]
-    return scoped
+    return [
+        person
+        for person in scoped
+        if _staff_include(person, prepared, candidate=is_candidate)
+    ]
 
 
 def export_staff_csv(
@@ -2667,14 +2743,11 @@ def export_staff_csv(
                     people = career_save.staff_candidates()
                 except (fmsave.ReaderCheckError, fmsave.UnsupportedGameError) as exc:
                     raise ValueError(f"Could not read staff search pool: {exc}") from exc
-                if _filters_active(prepared):
-                    person_list = [
-                        p
-                        for p in people
-                        if _staff_passes_filters(p, prepared, candidate=True)
-                    ]
-                else:
-                    person_list = list(people)
+                person_list = [
+                    p
+                    for p in people
+                    if _staff_include(p, prepared, candidate=True)
+                ]
             else:
                 compute_progress.update(phase="Loading club staff…")
                 try:
@@ -2689,14 +2762,11 @@ def export_staff_csv(
                     )
                 club_uid = managed[0].club_uid
                 people = staff_table.where(club_uid=club_uid)
-                if _filters_active(prepared):
-                    person_list = [
-                        p
-                        for p in people
-                        if _staff_passes_filters(p, prepared, candidate=False)
-                    ]
-                else:
-                    person_list = list(people)
+                person_list = [
+                    p
+                    for p in people
+                    if _staff_include(p, prepared, candidate=False)
+                ]
 
     rows: list[dict[str, str]] = []
     total = len(person_list)
