@@ -1,9 +1,10 @@
-"""Managed squad and non-friendly schedule opponents from an FM save."""
+"""Managed squad, youth teams, and non-friendly results from an FM save."""
 from __future__ import annotations
 
 import threading
 import time
 import warnings
+from datetime import date, time as clock_time
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -12,83 +13,208 @@ from services.fmsave_export import competition_name_map, default_save_path
 _cache_lock = threading.Lock()
 _cache: dict[str, Any] | None = None
 
+_STARTING = "Starting XI"
+_FIRST = "First team"
+_YOUTH = "Youth"
+
 
 def is_friendly_competition(name: str | None) -> bool:
     """True when a fixture competition is a friendly."""
     return "friendly" in (name or "").casefold()
 
 
-def _managed_team_slot(fixture: Any, managed_club_uid: int) -> int | None:
-    """Team slot of the managed club in this fixture, or None when it is not playing."""
-    home = getattr(fixture, "home_club_uid", None)
-    away = getattr(fixture, "away_club_uid", None)
-    if home is not None and int(home) == managed_club_uid:
-        return getattr(fixture, "home_team_slot", None)
-    if away is not None and int(away) == managed_club_uid:
-        return getattr(fixture, "away_team_slot", None)
-    return None
+def match_result(goals_for: int | None, goals_against: int | None) -> str:
+    """W, L, or D from the managed side's score. Blank when the score is missing."""
+    if goals_for is None or goals_against is None:
+        return ""
+    if goals_for > goals_against:
+        return "W"
+    if goals_for < goals_against:
+        return "L"
+    return "D"
 
 
-def _opponent_side(fixture: Any, managed_club_uid: int) -> tuple[int, str] | None:
-    home = getattr(fixture, "home_club_uid", None)
-    away = getattr(fixture, "away_club_uid", None)
-    if home is not None and int(home) == managed_club_uid:
-        if away is None:
-            return None
-        uid = int(away)
-        name = str(getattr(fixture, "away_club_name", None) or "").strip()
-    elif away is not None and int(away) == managed_club_uid:
-        if home is None:
-            return None
-        uid = int(home)
-        name = str(getattr(fixture, "home_club_name", None) or "").strip()
-    else:
+def _as_int(value: Any) -> int | None:
+    if value is None:
         return None
-    if uid == managed_club_uid:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
         return None
-    return uid, name
 
 
-def opponent_clubs_from_fixtures(
-    fixtures: Iterable[Any],
-    managed_club_uid: int,
-) -> dict[int, dict[str, Any]]:
-    """First-team opponents, friendlies removed.
+def _slot(value: Any) -> int:
+    slot = _as_int(value)
+    return 0 if slot is None else slot
 
-    When the managed club has any slot-0 fixture, only that team counts (the
-    senior schedule). Otherwise every non-friendly fixture for the club counts.
+
+def _team_parts(team: Any) -> tuple[int, int, bool]:
+    if isinstance(team, tuple):
+        slot, club_uid, affiliate = team
+        return _slot(slot), _as_int(club_uid) or 0, bool(affiliate)
+    return (
+        _slot(getattr(team, "slot", None)),
+        _as_int(getattr(team, "club_uid", None)) or 0,
+        bool(getattr(team, "is_affiliate", False)),
+    )
+
+
+def team_labels(
+    teams: Iterable[Any],
+    names_by_uid: dict[int, str],
+    *,
+    force_name: str | None = None,
+) -> dict[int, str]:
+    """Map a club's team slot to First team, a youth-team name, or Youth.
+
+    ``force_name`` labels every slot of an affiliate club (Castilla, C team)
+    with that club's name. Their own slot 0 is not the managed first team.
     """
-    managed = int(managed_club_uid)
-    pending: list[tuple[Any, int | None]] = []
-    has_slot0 = False
+    parsed = [_team_parts(team) for team in teams]
+    if force_name:
+        if not parsed:
+            return {0: force_name}
+        return {slot: force_name for slot, _uid, _aff in parsed}
+
+    labels: dict[int, str] = {}
+    youth_slots: list[int] = []
+    for slot, club_uid, affiliate in parsed:
+        if affiliate:
+            labels[slot] = names_by_uid.get(club_uid) or _YOUTH
+        elif slot == 0:
+            labels[slot] = _FIRST
+        else:
+            youth_slots.append(slot)
+    if len(youth_slots) == 1:
+        labels[youth_slots[0]] = _YOUTH
+    else:
+        for index, slot in enumerate(sorted(youth_slots), start=1):
+            labels[slot] = f"{_YOUTH} {index}"
+    return labels
+
+
+def _kick(value: Any) -> clock_time:
+    if isinstance(value, clock_time):
+        return value
+    return clock_time.min
+
+
+def _later(candidate: tuple, current: tuple | None) -> bool:
+    if current is None:
+        return True
+    return candidate[:2] >= current[:2]
+
+
+def collect_results(
+    fixtures: Iterable[Any],
+    our_club_uids: set[int],
+    team_name_for: dict[int, dict[int, str]],
+) -> tuple[list[dict[str, Any]], dict[tuple[int, int], dict[str, Any]]]:
+    """Played, non-friendly results for our clubs, plus each club's last match.
+
+    ``team_name_for`` maps club uid → slot → label for clubs on our side.
+    The last-match map covers every club in the fixture list so an opponent's
+    starting XI can use their own last result, not only matches against us.
+    """
+    ours = {int(uid) for uid in our_club_uids}
+    schedule: list[dict[str, Any]] = []
+    last: dict[tuple[int, int], tuple] = {}
     for fixture in fixtures:
-        slot = _managed_team_slot(fixture, managed)
-        if slot is None and _opponent_side(fixture, managed) is None:
-            continue
         if is_friendly_competition(getattr(fixture, "competition_name", None)):
             continue
-        if slot == 0:
-            has_slot0 = True
-        pending.append((fixture, slot))
+        if not getattr(fixture, "played", False):
+            continue
+        played_on = getattr(fixture, "date", None)
+        if not isinstance(played_on, date):
+            continue
+        home_uid = _as_int(getattr(fixture, "home_club_uid", None))
+        away_uid = _as_int(getattr(fixture, "away_club_uid", None))
+        if home_uid is None or away_uid is None or home_uid == away_uid:
+            continue
+        home_slot = _slot(getattr(fixture, "home_team_slot", None))
+        away_slot = _slot(getattr(fixture, "away_team_slot", None))
+        home_name = str(getattr(fixture, "home_club_name", None) or "").strip()
+        away_name = str(getattr(fixture, "away_club_name", None) or "").strip()
+        home_goals = _as_int(getattr(fixture, "home_goals", None))
+        away_goals = _as_int(getattr(fixture, "away_goals", None))
+        competition = str(getattr(fixture, "competition_name", None) or "").strip()
+        kick = _kick(getattr(fixture, "kick_off_time", None))
+        sides = (
+            (home_uid, home_slot, home_name, home_goals, away_uid, away_slot, away_name, away_goals),
+            (away_uid, away_slot, away_name, away_goals, home_uid, home_slot, home_name, home_goals),
+        )
+        for club_uid, slot, _name, goals_for, opp_uid, opp_slot, opp_name, goals_against in sides:
+            marker = (played_on, kick, opp_uid, opp_slot, opp_name)
+            key = (club_uid, slot)
+            if _later(marker, last.get(key)):
+                last[key] = marker
+            if club_uid not in ours or opp_uid in ours:
+                continue
+            labels = team_name_for.get(club_uid) or {}
+            row_id = f"{played_on.isoformat()}|{club_uid}|{slot}|{opp_uid}|{opp_slot}|{competition}"
+            schedule.append(
+                {
+                    "id": row_id,
+                    "date": played_on.isoformat(),
+                    "team": labels.get(slot, _YOUTH),
+                    "opponent": opp_name,
+                    "opponent_uid": opp_uid,
+                    "competition": competition,
+                    "score": (
+                        f"{goals_for}–{goals_against}"
+                        if goals_for is not None and goals_against is not None
+                        else ""
+                    ),
+                    "result": match_result(goals_for, goals_against),
+                }
+            )
+    schedule.sort(key=lambda row: row["team"].casefold())
+    schedule.sort(key=lambda row: row["date"], reverse=True)
+    last_matches = {
+        key: {
+            "date": marker[0],
+            "opponent_uid": marker[2],
+            "opponent_slot": marker[3],
+            "opponent_name": marker[4],
+        }
+        for key, marker in last.items()
+    }
+    return schedule, last_matches
 
-    clubs: dict[int, dict[str, Any]] = {}
-    for fixture, slot in pending:
-        if has_slot0 and slot != 0:
+
+def starters_by_team(
+    stats: Iterable[Any],
+    last_matches: dict[tuple[int, int], dict[str, Any]],
+) -> dict[tuple[int, int], set[int]]:
+    """Player uids who started each team's last competitive match.
+
+    A starter has match statistics and no substitute minute. The match is the
+    one stored on ``last_matches`` for that club and team slot.
+    """
+    lookup: dict[tuple, list[tuple[int, int]]] = {}
+    for key, match in last_matches.items():
+        token = (match["date"], match["opponent_uid"], match["opponent_slot"])
+        lookup.setdefault(token, []).append(key)
+    found: dict[tuple[int, int], set[int]] = {key: set() for key in last_matches}
+    if not lookup:
+        return found
+    for record in stats:
+        if not getattr(record, "has_stats", False):
             continue
-        side = _opponent_side(fixture, managed)
-        if side is None:
+        if getattr(record, "entered_at_minute", None) is not None:
             continue
-        uid, name = side
-        entry = clubs.get(uid)
-        if entry is None:
-            entry = {"uid": uid, "name": name, "competitions": set()}
-            clubs[uid] = entry
-        elif name and not entry["name"]:
-            entry["name"] = name
-        label = str(getattr(fixture, "competition_name", None) or "").strip()
-        if label:
-            entry["competitions"].add(label)
-    return clubs
+        player_uid = _as_int(getattr(record, "player_uid", None))
+        opponent_uid = _as_int(getattr(record, "opponent_club_uid", None))
+        if player_uid is None or opponent_uid is None:
+            continue
+        token = (
+            getattr(record, "date", None),
+            opponent_uid,
+            _slot(getattr(record, "opponent_team_slot", None)),
+        )
+        for key in lookup.get(token, ()):
+            found[key].add(player_uid)
+    return found
 
 
 def _player_name(player: Any) -> str:
@@ -108,76 +234,140 @@ def _player_id(player: Any) -> str:
     return str(unique_id)
 
 
-def _club_uid(player: Any) -> int | None:
-    raw = getattr(player, "club_uid", None)
-    if raw is None:
-        return None
-    try:
-        return int(raw)
-    except (TypeError, ValueError):
-        return None
+def _lineup_key(
+    club_uid: int,
+    slot: int,
+    teams: list[tuple[int, int, bool]],
+    affiliate_clubs: set[int],
+) -> tuple[int, int]:
+    for team_slot, team_club, affiliate in teams:
+        if team_slot == slot and affiliate:
+            return team_club, 0
+    if club_uid in affiliate_clubs:
+        return club_uid, 0
+    return club_uid, slot
 
 
-def split_roster_players(
+def build_player_rows(
     players: Iterable[Any],
     *,
     managed_club_uid: int,
-    opponent_clubs: dict[int, dict[str, Any]],
-) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
-    """First-team squad rows (name, id) and opponent rows (club, name, id).
+    our_club_uids: set[int],
+    opponent_uids: set[int],
+    labels_by_club: dict[int, dict[int, str]],
+    teams_by_club: dict[int, list[tuple[int, int, bool]]],
+    parent_of: dict[int, int],
+    starters: dict[tuple[int, int], set[int]],
+    club_names: dict[int, str],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Squad rows and opponent rows with team and starting-XI labels.
 
-    The managed list is team slot 0 when that squad exists. Opponent clubs
-    include every player at the club.
+    Opponent ``club_uids`` lists every club id that should reveal the player
+    when that result is selected: their club, their parent, and an affiliate
+    side they are assigned to.
     """
     managed = int(managed_club_uid)
-    senior: list[dict[str, str]] = []
-    other_squad: list[dict[str, str]] = []
-    opponents: list[dict[str, str]] = []
-    seen_squad: set[str] = set()
-    seen_opp: set[tuple[int, str]] = set()
+    ours = {int(uid) for uid in our_club_uids}
+    opponents = {int(uid) for uid in opponent_uids}
+    affiliate_clubs = {uid for uid, parent in parent_of.items() if parent}
+    squad: list[dict[str, Any]] = []
+    opponent_rows: list[dict[str, Any]] = []
+    seen_squad: set[int] = set()
+    seen_opp: set[int] = set()
+
     for player in players:
-        club_uid = _club_uid(player)
-        if club_uid is None:
+        club_uid = _as_int(getattr(player, "club_uid", None))
+        player_uid = _as_int(getattr(player, "uid", None))
+        if club_uid is None or player_uid is None:
             continue
-        name = _player_name(player)
-        player_id = _player_id(player)
-        if club_uid == managed:
-            key = player_id or f"uid:{getattr(player, 'uid', name)}"
-            if key in seen_squad:
+        slot = _slot(getattr(player, "team_slot", None))
+        teams = teams_by_club.get(club_uid) or []
+        parent = parent_of.get(club_uid)
+        on_ours = club_uid in ours or parent == managed
+        show_for: set[int] = set()
+        if not on_ours:
+            if club_uid in opponents:
+                show_for.add(club_uid)
+            if parent in opponents:
+                show_for.add(parent)
+                show_for.add(club_uid)
+            for team_slot, team_club, affiliate in teams:
+                if team_slot == slot and affiliate and team_club in opponents:
+                    show_for.add(team_club)
+                    show_for.add(club_uid)
+            if not show_for:
                 continue
-            seen_squad.add(key)
-            row = {"name": name, "id": player_id}
-            if getattr(player, "team_slot", None) == 0:
-                senior.append(row)
-            else:
-                other_squad.append(row)
+        if on_ours and player_uid in seen_squad:
             continue
-        club = opponent_clubs.get(club_uid)
-        if club is None:
+        if not on_ours and player_uid in seen_opp:
             continue
-        key = (club_uid, player_id or f"uid:{getattr(player, 'uid', name)}")
-        if key in seen_opp:
+
+        labels = labels_by_club.get(club_uid) or {}
+        team = labels.get(slot) or (_FIRST if slot == 0 else _YOUTH)
+        key = _lineup_key(club_uid, slot, teams, affiliate_clubs)
+        lineup = _STARTING if player_uid in starters.get(key, ()) else ""
+        row = {
+            "name": _player_name(player),
+            "id": _player_id(player),
+            "team": team,
+            "lineup": lineup,
+            "slot": slot,
+        }
+        if on_ours:
+            seen_squad.add(player_uid)
+            squad.append(row)
             continue
-        seen_opp.add(key)
-        club_name = str(getattr(player, "club_name", None) or "").strip() or club["name"]
-        opponents.append({"club": club_name, "name": name, "id": player_id})
-    squad = senior or other_squad
-    squad.sort(key=lambda row: row["name"].casefold())
-    opponents.sort(key=lambda row: (row["club"].casefold(), row["name"].casefold()))
-    return squad, opponents
+        seen_opp.add(player_uid)
+        show_for.add(club_uid)
+        row["club"] = club_names.get(club_uid) or str(getattr(player, "club_name", None) or "").strip()
+        row["club_uids"] = sorted(show_for)
+        opponent_rows.append(row)
+
+    squad.sort(key=lambda row: (row["slot"], row["lineup"] != _STARTING, row["name"].casefold()))
+    opponent_rows.sort(
+        key=lambda row: (
+            row["club"].casefold(),
+            row["slot"],
+            row["lineup"] != _STARTING,
+            row["name"].casefold(),
+        )
+    )
+    return squad, opponent_rows
+
+
+def visible_opponents(
+    opponents: list[dict[str, Any]],
+    schedule: list[dict[str, Any]],
+    selected_ids: list[str] | None,
+) -> tuple[list[dict[str, Any]], str]:
+    """Players for the selected results, or every schedule club when none are selected."""
+    if not selected_ids:
+        return opponents, f"Schedule clubs · {len(opponents)} players"
+    selected = set(selected_ids)
+    wanted: set[int] = set()
+    names: list[str] = []
+    seen: set[str] = set()
+    for row in schedule:
+        if row.get("id") not in selected:
+            continue
+        opp_uid = row.get("opponent_uid")
+        if opp_uid is not None:
+            wanted.add(int(opp_uid))
+        name = str(row.get("opponent") or "")
+        if name and name not in seen:
+            seen.add(name)
+            names.append(name)
+    rows = [
+        player
+        for player in opponents
+        if wanted.intersection(player.get("club_uids") or [])
+    ]
+    title = ", ".join(names) if names else "Selected"
+    return rows, f"{title} · {len(rows)} players"
 
 
 def _public_result(result: dict[str, Any]) -> dict[str, Any]:
-    out = dict(result)
-    clubs = []
-    for club in result.get("clubs") or []:
-        item = dict(club)
-        comps = item.get("competitions") or []
-        item["competitions"] = list(comps)
-        clubs.append(item)
-    out["clubs"] = clubs
-    out["competitions"] = list(result.get("competitions") or [])
-    return out
+    return dict(result)
 
 
 def load_schedule_roster(
@@ -185,12 +375,12 @@ def load_schedule_roster(
     *,
     refresh: bool = False,
 ) -> dict[str, Any]:
-    """Read the newest default ``.fm`` (or ``save_path``) into squad + opponent rows.
+    """Read the newest default ``.fm`` (or ``save_path``).
 
-    Friendlies are dropped. Opponent clubs come from the managed club's
-    first-team fixtures. The managed list is that first-team squad. Opponent
-    rows include every player at those clubs. Returns name / id only (plus
-    club for opponents) — not full player records.
+    Friendlies are dropped. Results cover the managed club's first team, its
+    youth teams, and affiliate sides. Players are labeled First team, Youth,
+    or the affiliate name, and Starting XI when they started that team's last
+    competitive match.
     """
     global _cache
     raw = (save_path if save_path is not None else default_save_path()).strip()
@@ -213,6 +403,29 @@ def load_schedule_roster(
     return _public_result(result)
 
 
+def _slim_clubs(career_save: Any) -> dict[int, dict[str, Any]]:
+    slim: dict[int, dict[str, Any]] = {}
+    for club in career_save.clubs():
+        uid = _as_int(getattr(club, "uid", None))
+        if uid is None:
+            continue
+        teams = []
+        for team in getattr(club, "teams", ()) or ():
+            teams.append(
+                (
+                    _slot(getattr(team, "slot", None)),
+                    _as_int(getattr(team, "club_uid", None)) or uid,
+                    bool(getattr(team, "is_affiliate", False)),
+                )
+            )
+        slim[uid] = {
+            "name": str(getattr(club, "name", None) or "").strip(),
+            "parent": _as_int(getattr(club, "parent_club_uid", None)),
+            "teams": teams,
+        }
+    return slim
+
+
 def _read_schedule_roster(path: Path) -> dict[str, Any]:
     import fmsave
 
@@ -232,34 +445,97 @@ def _read_schedule_roster(path: Path) -> dict[str, Any]:
                     }
                 managed = managed_rows[0]
                 managed_uid = int(managed.club_uid)
-                managed_name = str(
-                    getattr(managed, "club_name", None) or ""
-                ).strip()
-                clubs = opponent_clubs_from_fixtures(career_save.fixtures(), managed_uid)
-                squad, opponents = split_roster_players(
+                managed_name = str(getattr(managed, "club_name", None) or "").strip()
+                clubs = _slim_clubs(career_save)
+                parent_of = {
+                    uid: club["parent"]
+                    for uid, club in clubs.items()
+                    if club["parent"] is not None
+                }
+                names_by_uid = {uid: club["name"] for uid, club in clubs.items()}
+                our_ids = {managed_uid}
+                our_ids.update(uid for uid, parent in parent_of.items() if parent == managed_uid)
+                managed_club = clubs.get(managed_uid) or {"teams": [], "name": managed_name}
+                for _slot_n, team_club, affiliate in managed_club["teams"]:
+                    if affiliate:
+                        our_ids.add(team_club)
+
+                labels_by_club: dict[int, dict[int, str]] = {
+                    managed_uid: team_labels(managed_club["teams"], names_by_uid),
+                }
+                for uid in our_ids:
+                    if uid == managed_uid:
+                        continue
+                    club = clubs.get(uid) or {"teams": [], "name": names_by_uid.get(uid, _YOUTH)}
+                    labels_by_club[uid] = team_labels(
+                        club["teams"],
+                        names_by_uid,
+                        force_name=club["name"] or _YOUTH,
+                    )
+
+                schedule, last_matches = collect_results(
+                    career_save.fixtures(),
+                    our_ids,
+                    labels_by_club,
+                )
+                opponent_uids = {int(row["opponent_uid"]) for row in schedule}
+                relevant = set(our_ids)
+                relevant.update(opponent_uids)
+                for uid in list(relevant):
+                    for _slot_n, team_club, affiliate in (clubs.get(uid) or {}).get("teams") or ():
+                        if affiliate:
+                            relevant.add(team_club)
+                for uid in relevant:
+                    if uid in labels_by_club:
+                        continue
+                    club = clubs.get(uid)
+                    if club is None:
+                        continue
+                    force = None
+                    parent = club["parent"]
+                    if parent is not None and parent != uid:
+                        force = club["name"] or _YOUTH
+                    labels_by_club[uid] = team_labels(
+                        club["teams"],
+                        names_by_uid,
+                        force_name=force,
+                    )
+                teams_by_club = {
+                    uid: list((clubs.get(uid) or {}).get("teams") or [])
+                    for uid in relevant
+                }
+                kept_last = {
+                    key: match
+                    for key, match in last_matches.items()
+                    if key[0] in relevant
+                }
+                starters = starters_by_team(career_save.player_match_stats(), kept_last)
+                squad, opponents = build_player_rows(
                     career_save.players(),
                     managed_club_uid=managed_uid,
-                    opponent_clubs=clubs,
+                    our_club_uids=our_ids,
+                    opponent_uids=opponent_uids,
+                    labels_by_club=labels_by_club,
+                    teams_by_club=teams_by_club,
+                    parent_of=parent_of,
+                    starters=starters,
+                    club_names=names_by_uid,
                 )
                 game_date = getattr(info, "game_date", None)
                 game_label = str(getattr(info, "game", "") or "")
     except FileNotFoundError:
         return {"ok": False, "error": f"Save file not found: {path}"}
     except Exception as exc:
-        return {"ok": False, "error": str(exc) or exc.__class__.__name__, "save_path": str(path)}
+        return {
+            "ok": False,
+            "error": str(exc) or exc.__class__.__name__,
+            "save_path": str(path),
+        }
 
     competitions = sorted(
-        {name for club in clubs.values() for name in club["competitions"]},
+        {row["competition"] for row in schedule if row.get("competition")},
         key=str.casefold,
     )
-    club_rows = [
-        {
-            "uid": uid,
-            "name": entry["name"],
-            "competitions": sorted(entry["competitions"], key=str.casefold),
-        }
-        for uid, entry in sorted(clubs.items(), key=lambda item: item[1]["name"].casefold())
-    ]
     return {
         "ok": True,
         "save_path": str(path.resolve()),
@@ -269,7 +545,7 @@ def _read_schedule_roster(path: Path) -> dict[str, Any]:
         "managed_club_uid": managed_uid,
         "managed_club_name": managed_name or None,
         "competitions": competitions,
-        "clubs": club_rows,
+        "schedule": schedule,
         "squad": squad,
         "opponents": opponents,
         "elapsed_ms": int((time.perf_counter() - started) * 1000),

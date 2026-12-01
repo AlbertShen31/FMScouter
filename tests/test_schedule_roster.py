@@ -1,10 +1,15 @@
-"""First-team schedule opponents, with friendlies removed."""
+"""Schedule results, youth teams, and starting XI from the last match."""
+from datetime import date
 from types import SimpleNamespace
 
 from services.schedule_roster import (
+    build_player_rows,
+    collect_results,
     is_friendly_competition,
-    opponent_clubs_from_fixtures,
-    split_roster_players,
+    match_result,
+    starters_by_team,
+    team_labels,
+    visible_opponents,
 )
 
 
@@ -16,10 +21,19 @@ def _fx(**kwargs):
         away_club_name="Them",
         home_team_slot=0,
         away_team_slot=0,
+        home_goals=1,
+        away_goals=0,
+        played=True,
+        date=date(2026, 12, 1),
+        kick_off_time=None,
         competition_name="League",
     )
     base.update(kwargs)
     return SimpleNamespace(**base)
+
+
+def _team(slot, club_uid, affiliate=False):
+    return SimpleNamespace(slot=slot, club_uid=club_uid, is_affiliate=affiliate)
 
 
 def test_friendly_name_match():
@@ -29,69 +43,148 @@ def test_friendly_name_match():
     assert not is_friendly_competition(None)
 
 
-def test_senior_schedule_skips_friendlies_and_youth():
+def test_match_result_from_our_score():
+    assert match_result(2, 1) == "W"
+    assert match_result(0, 5) == "L"
+    assert match_result(1, 1) == "D"
+    assert match_result(None, 1) == ""
+
+
+def test_team_labels_first_youth_and_affiliate():
+    teams = [
+        _team(0, 1),
+        _team(1, 1),
+        _team(2, 50, affiliate=True),
+        _team(3, 51, affiliate=True),
+    ]
+    labels = team_labels(teams, {50: "Castilla", 51: "C team"})
+    assert labels == {0: "First team", 1: "Youth", 2: "Castilla", 3: "C team"}
+
+
+def test_results_keep_youth_drop_friendlies_and_score_from_our_side():
     fixtures = [
-        _fx(away_club_uid=10, away_club_name="League FC", competition_name="LaLiga"),
-        _fx(away_club_uid=11, away_club_name="Friendly FC", competition_name="Friendly"),
+        _fx(away_club_uid=10, away_club_name="League FC", home_goals=3, away_goals=1),
+        _fx(
+            away_club_uid=11,
+            away_club_name="Friendly FC",
+            competition_name="Friendly",
+            date=date(2026, 12, 2),
+        ),
         _fx(
             away_club_uid=12,
             away_club_name="Youth FC",
             home_team_slot=1,
+            away_team_slot=1,
+            home_goals=0,
+            away_goals=2,
             competition_name="U19 League",
+            date=date(2026, 11, 20),
         ),
         _fx(
             home_club_uid=13,
             home_club_name="Cup FC",
             away_club_uid=1,
             away_club_name="Us",
-            away_team_slot=0,
-            home_team_slot=0,
+            home_goals=0,
+            away_goals=5,
             competition_name="Cup",
+            date=date(2026, 12, 5),
+        ),
+        _fx(played=False, away_club_uid=14, away_club_name="Future FC", date=date(2026, 12, 9)),
+    ]
+    labels = {1: {0: "First team", 1: "Youth"}}
+    schedule, last = collect_results(fixtures, {1}, labels)
+    assert [(row["opponent"], row["result"], row["score"], row["team"]) for row in schedule] == [
+        ("Cup FC", "W", "5–0", "First team"),
+        ("League FC", "W", "3–1", "First team"),
+        ("Youth FC", "L", "0–2", "Youth"),
+    ]
+    assert last[(1, 0)]["opponent_uid"] == 13
+    assert last[(10, 0)]["opponent_uid"] == 1
+    assert (1, 1) in last
+    assert all(row["opponent"] != "Friendly FC" for row in schedule)
+
+
+def test_starters_are_players_who_began_the_last_match():
+    last = {
+        (1, 0): {"date": date(2026, 12, 5), "opponent_uid": 13, "opponent_slot": 0},
+    }
+    stats = [
+        SimpleNamespace(
+            player_uid=7,
+            has_stats=True,
+            entered_at_minute=None,
+            date=date(2026, 12, 5),
+            opponent_club_uid=13,
+            opponent_team_slot=0,
+        ),
+        SimpleNamespace(
+            player_uid=8,
+            has_stats=True,
+            entered_at_minute=60,
+            date=date(2026, 12, 5),
+            opponent_club_uid=13,
+            opponent_team_slot=0,
+        ),
+        SimpleNamespace(
+            player_uid=9,
+            has_stats=False,
+            entered_at_minute=None,
+            date=date(2026, 12, 5),
+            opponent_club_uid=13,
+            opponent_team_slot=0,
         ),
     ]
-    clubs = opponent_clubs_from_fixtures(fixtures, 1)
-    assert set(clubs) == {10, 13}
-    assert clubs[10]["name"] == "League FC"
-    assert clubs[13]["competitions"] == {"Cup"}
+    found = starters_by_team(stats, last)
+    assert found[(1, 0)] == {7}
 
 
-def test_without_slot0_keeps_other_teams():
-    fixtures = [
-        _fx(home_team_slot=1, away_club_uid=20, away_club_name="Only", competition_name="League"),
-        _fx(home_team_slot=1, away_club_uid=21, away_club_name="Pal", competition_name="Friendly"),
-    ]
-    clubs = opponent_clubs_from_fixtures(fixtures, 1)
-    assert set(clubs) == {20}
-
-
-def test_split_players_by_club():
+def test_players_keep_youth_and_starting_label():
     players = [
-        SimpleNamespace(name="A", unique_id=1, club_uid=1, club_name="Us", uid=100, team_slot=0),
-        SimpleNamespace(name="Youth", unique_id=9, club_uid=1, club_name="Us", uid=109, team_slot=1),
-        SimpleNamespace(name="B", unique_id=2, club_uid=10, club_name="League FC", uid=101, team_slot=2),
-        SimpleNamespace(name="C", unique_id=3, club_uid=99, club_name="Other", uid=102, team_slot=0),
-        SimpleNamespace(name="", common_name="Dee", unique_id=None, club_uid=1, club_name="Us", uid=103, team_slot=0),
+        SimpleNamespace(name="Keeper", unique_id=1, club_uid=1, club_name="Us", uid=7, team_slot=0),
+        SimpleNamespace(name="Bench", unique_id=2, club_uid=1, club_name="Us", uid=8, team_slot=0),
+        SimpleNamespace(name="Kid", unique_id=3, club_uid=1, club_name="Us", uid=9, team_slot=1),
+        SimpleNamespace(name="Opp XI", unique_id=4, club_uid=10, club_name="League FC", uid=20, team_slot=0),
+        SimpleNamespace(name="Opp Kid", unique_id=5, club_uid=10, club_name="League FC", uid=21, team_slot=1),
+        SimpleNamespace(name="Elsewhere", unique_id=6, club_uid=99, club_name="Other", uid=30, team_slot=0),
     ]
-    clubs = {10: {"uid": 10, "name": "League FC", "competitions": {"LaLiga"}}}
-    squad, opponents = split_roster_players(
+    labels = {1: {0: "First team", 1: "Youth"}, 10: {0: "First team", 1: "Youth"}}
+    teams = {1: [(0, 1, False), (1, 1, False)], 10: [(0, 10, False), (1, 10, False)]}
+    starters = {(1, 0): {7}, (10, 0): {20}}
+    squad, opponents = build_player_rows(
         players,
         managed_club_uid=1,
-        opponent_clubs=clubs,
+        our_club_uids={1},
+        opponent_uids={10},
+        labels_by_club=labels,
+        teams_by_club=teams,
+        parent_of={},
+        starters=starters,
+        club_names={1: "Us", 10: "League FC"},
     )
-    assert [row["name"] for row in squad] == ["A", "Dee"]
-    assert squad[0]["id"] == "1"
-    assert squad[1]["id"] == ""
-    assert opponents == [{"club": "League FC", "name": "B", "id": "2"}]
-
-
-def test_squad_falls_back_when_no_senior_slot():
-    players = [
-        SimpleNamespace(name="Only", unique_id=4, club_uid=1, club_name="Us", uid=1, team_slot=2),
+    assert [(row["name"], row["team"], row["lineup"]) for row in squad] == [
+        ("Keeper", "First team", "Starting XI"),
+        ("Bench", "First team", ""),
+        ("Kid", "Youth", ""),
     ]
-    squad, opponents = split_roster_players(
-        players,
-        managed_club_uid=1,
-        opponent_clubs={},
-    )
-    assert squad == [{"name": "Only", "id": "4"}]
-    assert opponents == []
+    assert [(row["name"], row["team"], row["lineup"]) for row in opponents] == [
+        ("Opp XI", "First team", "Starting XI"),
+        ("Opp Kid", "Youth", ""),
+    ]
+
+
+def test_selected_result_filters_opponent_players():
+    opponents = [
+        {"name": "A", "club": "League FC", "club_uids": [10]},
+        {"name": "B", "club": "Cup FC", "club_uids": [13]},
+    ]
+    schedule = [
+        {"id": "a", "opponent": "League FC", "opponent_uid": 10},
+        {"id": "b", "opponent": "Cup FC", "opponent_uid": 13},
+    ]
+    all_rows, all_label = visible_opponents(opponents, schedule, None)
+    assert len(all_rows) == 2
+    assert "2 players" in all_label
+    picked, label = visible_opponents(opponents, schedule, ["b"])
+    assert [row["name"] for row in picked] == ["B"]
+    assert label.startswith("Cup FC")
