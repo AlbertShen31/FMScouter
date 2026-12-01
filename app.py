@@ -152,6 +152,11 @@ app.layout = dmc.MantineProvider(
                                         href="/careers",
                                         id="nav-item-careers",
                                     ),
+                                    dbc.DropdownMenuItem(
+                                        "Schedule",
+                                        href="/schedule",
+                                        id="nav-item-schedule",
+                                    ),
                                 ],
                                 label="Data",
                                 id="nav-menu-data",
@@ -242,7 +247,8 @@ app.clientside_callback(
         const on = (href) => path === href;
         const toggleCls = (active) =>
             active ? "app-nav-toggle active" : "app-nav-toggle";
-        const dataOn = on("/uploads") || on("/save-export") || on("/careers");
+        const dataOn =
+            on("/uploads") || on("/save-export") || on("/careers") || on("/schedule");
         const setupOn =
             on("/squad-finance") ||
             on("/role-config") ||
@@ -259,6 +265,7 @@ app.clientside_callback(
             on("/uploads"),
             on("/save-export"),
             on("/careers"),
+            on("/schedule"),
             on("/squad-finance"),
             on("/role-config"),
             on("/formations"),
@@ -276,6 +283,7 @@ app.clientside_callback(
     Output("nav-item-uploads", "active"),
     Output("nav-item-save-export", "active"),
     Output("nav-item-careers", "active"),
+    Output("nav-item-schedule", "active"),
     Output("nav-item-squad-finance", "active"),
     Output("nav-item-role-configs", "active"),
     Output("nav-item-formations", "active"),
