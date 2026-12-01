@@ -5,11 +5,14 @@ from types import SimpleNamespace
 from services.schedule_roster import (
     build_player_rows,
     collect_results,
+    draw_from_pool,
     is_friendly_competition,
     match_result,
+    roster_pool,
     starters_by_team,
     team_labels,
     visible_opponents,
+    without_removed,
 )
 
 
@@ -150,7 +153,7 @@ def test_players_keep_youth_and_starting_label():
     ]
     labels = {1: {0: "First team", 1: "Youth"}, 10: {0: "First team", 1: "Youth"}}
     teams = {1: [(0, 1, False), (1, 1, False)], 10: [(0, 10, False), (1, 10, False)]}
-    starters = {(1, 0): {7}, (10, 0): {20}}
+    starters = {(1, 0): {7}, (1, 1): {9}, (10, 0): {20}, (10, 1): {21}}
     squad, opponents = build_player_rows(
         players,
         managed_club_uid=1,
@@ -188,3 +191,25 @@ def test_selected_result_filters_opponent_players():
     picked, label = visible_opponents(opponents, schedule, ["b"])
     assert [row["name"] for row in picked] == ["B"]
     assert label.startswith("Cup FC")
+
+
+def test_pools_split_xi_first_team_and_youth():
+    rows = [
+        {"key": "1", "name": "Starter", "team": "First team", "lineup": "Starting XI"},
+        {"key": "2", "name": "Squad", "team": "First team", "lineup": ""},
+        {"key": "3", "name": "Kid", "team": "Youth", "lineup": ""},
+        {"key": "4", "name": "Castilla", "team": "Castilla", "lineup": ""},
+    ]
+    assert [row["name"] for row in roster_pool(rows, "xi")] == ["Starter"]
+    assert [row["name"] for row in roster_pool(rows, "first")] == ["Squad"]
+    assert [row["name"] for row in roster_pool(rows, "youth")] == ["Kid", "Castilla"]
+    kept = without_removed(rows, ["2"])
+    assert draw_from_pool(kept, "first") is None
+
+    class _Last:
+        @staticmethod
+        def choice(pool):
+            return pool[-1]
+
+    picked = draw_from_pool(rows, "youth", rng=_Last())
+    assert picked["name"] == "Castilla"

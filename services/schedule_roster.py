@@ -234,20 +234,6 @@ def _player_id(player: Any) -> str:
     return str(unique_id)
 
 
-def _lineup_key(
-    club_uid: int,
-    slot: int,
-    teams: list[tuple[int, int, bool]],
-    affiliate_clubs: set[int],
-) -> tuple[int, int]:
-    for team_slot, team_club, affiliate in teams:
-        if team_slot == slot and affiliate:
-            return team_club, 0
-    if club_uid in affiliate_clubs:
-        return club_uid, 0
-    return club_uid, slot
-
-
 def build_player_rows(
     players: Iterable[Any],
     *,
@@ -269,7 +255,6 @@ def build_player_rows(
     managed = int(managed_club_uid)
     ours = {int(uid) for uid in our_club_uids}
     opponents = {int(uid) for uid in opponent_uids}
-    affiliate_clubs = {uid for uid, parent in parent_of.items() if parent}
     squad: list[dict[str, Any]] = []
     opponent_rows: list[dict[str, Any]] = []
     seen_squad: set[int] = set()
@@ -304,9 +289,12 @@ def build_player_rows(
 
         labels = labels_by_club.get(club_uid) or {}
         team = labels.get(slot) or (_FIRST if slot == 0 else _YOUTH)
-        key = _lineup_key(club_uid, slot, teams, affiliate_clubs)
-        lineup = _STARTING if player_uid in starters.get(key, ()) else ""
+        # Starting XI is only the side that started the club's last first-team match.
+        lineup = ""
+        if team == _FIRST and player_uid in starters.get((club_uid, 0), ()):
+            lineup = _STARTING
         row = {
+            "key": str(player_uid),
             "name": _player_name(player),
             "id": _player_id(player),
             "team": team,
@@ -333,6 +321,52 @@ def build_player_rows(
         )
     )
     return squad, opponent_rows
+
+
+def without_removed(
+    rows: list[dict[str, Any]],
+    removed: Iterable[str] | None,
+) -> list[dict[str, Any]]:
+    """Drop players already taken off the list."""
+    gone = {str(key) for key in (removed or []) if key}
+    if not gone:
+        return list(rows)
+    return [row for row in rows if str(row.get("key") or "") not in gone]
+
+
+def roster_pool(rows: Iterable[dict[str, Any]], kind: str) -> list[dict[str, Any]]:
+    """Players in one random-draw group.
+
+    Starting XI is only players marked from the first-team result. First team
+    is the rest of that squad. Youth is every other team.
+    """
+    if kind == "xi":
+        return [row for row in rows if row.get("lineup") == _STARTING]
+    if kind == "first":
+        return [
+            row
+            for row in rows
+            if row.get("team") == _FIRST and row.get("lineup") != _STARTING
+        ]
+    if kind == "youth":
+        return [row for row in rows if row.get("team") != _FIRST]
+    return []
+
+
+def draw_from_pool(
+    rows: Iterable[dict[str, Any]],
+    kind: str,
+    rng: Any = None,
+) -> dict[str, Any] | None:
+    """One random player from ``kind``, or None when that group is empty."""
+    pool = roster_pool(rows, kind)
+    if not pool:
+        return None
+    if rng is None:
+        import random
+
+        return random.choice(pool)
+    return rng.choice(pool)
 
 
 def visible_opponents(
@@ -379,8 +413,8 @@ def load_schedule_roster(
 
     Friendlies are dropped. Results cover the managed club's first team, its
     youth teams, and affiliate sides. Players are labeled First team, Youth,
-    or the affiliate name, and Starting XI when they started that team's last
-    competitive match.
+    or the affiliate name. Starting XI is only who started the first team's
+    last competitive match.
     """
     global _cache
     raw = (save_path if save_path is not None else default_save_path()).strip()

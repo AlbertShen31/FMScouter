@@ -1,7 +1,7 @@
 """Managed squad, youth teams, and results that filter opponent players."""
 from __future__ import annotations
 
-from dash import Input, Output, callback, dash_table, dcc, html, register_page
+from dash import Input, Output, State, callback, ctx, dash_table, dcc, html, register_page
 import dash_bootstrap_components as dbc
 import dash_mantine_components as dmc
 
@@ -9,6 +9,27 @@ from components.player_table import style_cell, style_header, table_css
 import services.schedule_roster as roster
 
 register_page(__name__, path="/schedule", name="Schedule")
+
+_SESSION = {
+    "removed": [],
+    "squad_pick": None,
+    "opp_pick": None,
+    "squad_note": "",
+    "opp_note": "",
+}
+_DRAW_KINDS = {
+    "sched-squad-xi": ("squad", "xi"),
+    "sched-squad-first": ("squad", "first"),
+    "sched-squad-youth": ("squad", "youth"),
+    "sched-opp-xi": ("opp", "xi"),
+    "sched-opp-first": ("opp", "first"),
+    "sched-opp-youth": ("opp", "youth"),
+}
+_EMPTY_POOL = {
+    "xi": "No starting XI players left.",
+    "first": "No first-team players left.",
+    "youth": "No youth-team players left.",
+}
 
 _COLUMNS_SQUAD = [
     {"name": "Name", "id": "name"},
@@ -92,10 +113,61 @@ def _table(
     )
 
 
+def _draw_buttons(prefix: str) -> html.Div:
+    return html.Div(
+        [
+            dmc.Button(
+                "Random Starting XI",
+                id=f"{prefix}-xi",
+                size="sm",
+                variant="light",
+                n_clicks=0,
+                disabled=prefix == "sched-opp",
+            ),
+            dmc.Button(
+                "Random first team",
+                id=f"{prefix}-first",
+                size="sm",
+                variant="light",
+                n_clicks=0,
+                disabled=prefix == "sched-opp",
+            ),
+            dmc.Button(
+                "Random youth",
+                id=f"{prefix}-youth",
+                size="sm",
+                variant="light",
+                n_clicks=0,
+                disabled=prefix == "sched-opp",
+            ),
+        ],
+        className="d-flex flex-wrap gap-2 mb-2",
+    )
+
+
+def _pick_row(prefix: str) -> html.Div:
+    return html.Div(
+        [
+            html.Div(id=f"{prefix}-pick", className="text-muted"),
+            dmc.Button(
+                "Remove from list",
+                id=f"{prefix}-remove",
+                size="sm",
+                variant="light",
+                color="red",
+                n_clicks=0,
+                disabled=True,
+            ),
+        ],
+        className="d-flex align-items-center gap-2 mb-3",
+    )
+
+
 def layout(**_kwargs):
     return dbc.Container(
         [
             dcc.Store(id="sched-payload"),
+            dcc.Store(id="sched-session", data=dict(_SESSION)),
             html.Div(
                 [
                     html.H4("Schedule", className="mb-2"),
@@ -123,8 +195,8 @@ def layout(**_kwargs):
             ),
             html.P(
                 "First team and youth teams from the newest save in the default games folder. "
-                "Starting XI is who started that team's last competitive match. "
-                "Friendlies are left out. Select results to limit the club list.",
+                "Starting XI is who started the first team's last competitive match. "
+                "Friendlies are left out. Select a result to draw from that opponent.",
                 className="text-muted mb-3",
             ),
             dcc.Loading(
@@ -134,7 +206,13 @@ def layout(**_kwargs):
                         dbc.Card(
                             [
                                 dbc.CardHeader(id="sched-squad-caption", children="Squad"),
-                                dbc.CardBody(_table("sched-squad-table", _COLUMNS_SQUAD)),
+                                dbc.CardBody(
+                                    [
+                                        _draw_buttons("sched-squad"),
+                                        _pick_row("sched-squad"),
+                                        _table("sched-squad-table", _COLUMNS_SQUAD),
+                                    ]
+                                ),
                             ],
                             className="mb-3",
                         ),
@@ -158,7 +236,13 @@ def layout(**_kwargs):
                                     id="sched-opp-caption",
                                     children="Schedule clubs",
                                 ),
-                                dbc.CardBody(_table("sched-opp-table", _COLUMNS_OPPONENTS)),
+                                dbc.CardBody(
+                                    [
+                                        _draw_buttons("sched-opp"),
+                                        _pick_row("sched-opp"),
+                                        _table("sched-opp-table", _COLUMNS_OPPONENTS),
+                                    ]
+                                ),
                             ],
                         ),
                     ]
@@ -199,10 +283,40 @@ def _meta(result: dict) -> html.Div:
     )
 
 
+def _table_player(row: dict, *, club: bool) -> dict:
+    shown = {
+        "name": row.get("name") or "",
+        "id": row.get("id") or "",
+        "team": row.get("team") or "",
+        "lineup": row.get("lineup") or "",
+    }
+    if club:
+        shown["club"] = row.get("club") or ""
+    return shown
+
+
+def _pick_text(pick: dict | None, note: str) -> str:
+    if pick:
+        parts = [pick.get("club") or "", pick.get("name") or "", pick.get("id") or "", pick.get("team") or ""]
+        if pick.get("lineup"):
+            parts.append(pick["lineup"])
+        return " · ".join(part for part in parts if part)
+    return note or "No player selected."
+
+
+def _public_pick(row: dict) -> dict:
+    return {
+        "key": str(row.get("key") or ""),
+        "club": row.get("club") or "",
+        "name": row.get("name") or "",
+        "id": row.get("id") or "",
+        "team": row.get("team") or "",
+        "lineup": row.get("lineup") or "",
+    }
+
+
 @callback(
     Output("sched-meta", "children"),
-    Output("sched-squad-caption", "children"),
-    Output("sched-squad-table", "data"),
     Output("sched-results-caption", "children"),
     Output("sched-results-table", "data"),
     Output("sched-payload", "data"),
@@ -211,17 +325,36 @@ def _meta(result: dict) -> html.Div:
 def render_schedule(_n_clicks):
     result = roster.load_schedule_roster(refresh=bool(_n_clicks))
     if not result.get("ok"):
-        return _meta(result), "Squad", [], "Results", [], None
-    managed = result.get("managed_club_name") or "Managed club"
-    squad = result.get("squad") or []
+        return _meta(result), "Results", [], None
     schedule = result.get("schedule") or []
     return (
         _meta(result),
-        f"{managed} · {len(squad)} players",
-        squad,
         f"Results · {len(schedule)}",
         schedule,
-        {"schedule": schedule, "opponents": result.get("opponents") or []},
+        {
+            "managed": result.get("managed_club_name") or "Managed club",
+            "schedule": schedule,
+            "squad": result.get("squad") or [],
+            "opponents": result.get("opponents") or [],
+        },
+    )
+
+
+@callback(
+    Output("sched-squad-caption", "children"),
+    Output("sched-squad-table", "data"),
+    Input("sched-payload", "data"),
+    Input("sched-session", "data"),
+)
+def render_squad(payload, session):
+    removed = (session or {}).get("removed") or []
+    if not payload:
+        return "Squad", []
+    rows = roster.without_removed(payload.get("squad") or [], removed)
+    managed = payload.get("managed") or "Managed club"
+    return (
+        f"{managed} · {len(rows)} players",
+        [_table_player(row, club=False) for row in rows],
     )
 
 
@@ -241,23 +374,120 @@ def clear_result_selection(_clear_clicks, _reload_clicks):
     Output("sched-opp-caption", "children"),
     Input("sched-payload", "data"),
     Input("sched-results-table", "selected_row_ids"),
+    Input("sched-session", "data"),
 )
-def filter_opponents(payload, selected_ids):
+def filter_opponents(payload, selected_ids, session):
     if not payload:
         return [], "Schedule clubs"
+    removed = (session or {}).get("removed") or []
+    opponents = roster.without_removed(payload.get("opponents") or [], removed)
     rows, caption = roster.visible_opponents(
-        payload.get("opponents") or [],
+        opponents,
         payload.get("schedule") or [],
         selected_ids or None,
     )
-    table_rows = [
-        {
-            "club": row.get("club") or "",
-            "name": row.get("name") or "",
-            "id": row.get("id") or "",
-            "team": row.get("team") or "",
-            "lineup": row.get("lineup") or "",
-        }
-        for row in rows
-    ]
-    return table_rows, caption
+    return [_table_player(row, club=True) for row in rows], caption
+
+
+@callback(
+    Output("sched-opp-xi", "disabled"),
+    Output("sched-opp-first", "disabled"),
+    Output("sched-opp-youth", "disabled"),
+    Input("sched-results-table", "selected_row_ids"),
+)
+def gate_opponent_draw(selected_ids):
+    locked = not selected_ids
+    return locked, locked, locked
+
+
+@callback(
+    Output("sched-session", "data"),
+    Input("sched-squad-xi", "n_clicks"),
+    Input("sched-squad-first", "n_clicks"),
+    Input("sched-squad-youth", "n_clicks"),
+    Input("sched-opp-xi", "n_clicks"),
+    Input("sched-opp-first", "n_clicks"),
+    Input("sched-opp-youth", "n_clicks"),
+    Input("sched-squad-remove", "n_clicks"),
+    Input("sched-opp-remove", "n_clicks"),
+    Input("sched-reload", "n_clicks"),
+    State("sched-session", "data"),
+    State("sched-payload", "data"),
+    State("sched-results-table", "selected_row_ids"),
+    prevent_initial_call=True,
+)
+def update_draw(
+    _squad_xi,
+    _squad_first,
+    _squad_youth,
+    _opp_xi,
+    _opp_first,
+    _opp_youth,
+    _squad_remove,
+    _opp_remove,
+    _reload,
+    session,
+    payload,
+    selected_ids,
+):
+    state = dict(_SESSION)
+    if session:
+        state.update(session)
+        state["removed"] = list(session.get("removed") or [])
+    triggered = ctx.triggered_id
+    if triggered == "sched-reload":
+        return dict(_SESSION)
+    if triggered in ("sched-squad-remove", "sched-opp-remove"):
+        side = "squad" if triggered == "sched-squad-remove" else "opp"
+        pick = state.get(f"{side}_pick") or {}
+        key = str(pick.get("key") or "")
+        if key and key not in state["removed"]:
+            state["removed"] = [*state["removed"], key]
+        state[f"{side}_pick"] = None
+        state[f"{side}_note"] = ""
+        return state
+
+    kind_info = _DRAW_KINDS.get(triggered or "")
+    if kind_info is None or not payload:
+        return state
+    side, kind = kind_info
+    if side == "opp" and not selected_ids:
+        state["opp_pick"] = None
+        state["opp_note"] = "Select a team on the schedule first."
+        return state
+    if side == "squad":
+        pool_rows = roster.without_removed(payload.get("squad") or [], state["removed"])
+    else:
+        opponents = roster.without_removed(payload.get("opponents") or [], state["removed"])
+        pool_rows, _caption = roster.visible_opponents(
+            opponents,
+            payload.get("schedule") or [],
+            selected_ids,
+        )
+    picked = roster.draw_from_pool(pool_rows, kind)
+    if picked is None:
+        state[f"{side}_pick"] = None
+        state[f"{side}_note"] = _EMPTY_POOL[kind]
+        return state
+    state[f"{side}_pick"] = _public_pick(picked)
+    state[f"{side}_note"] = ""
+    return state
+
+
+@callback(
+    Output("sched-squad-pick", "children"),
+    Output("sched-squad-remove", "disabled"),
+    Output("sched-opp-pick", "children"),
+    Output("sched-opp-remove", "disabled"),
+    Input("sched-session", "data"),
+)
+def render_picks(session):
+    state = session or _SESSION
+    squad_pick = state.get("squad_pick")
+    opp_pick = state.get("opp_pick")
+    return (
+        _pick_text(squad_pick, state.get("squad_note") or ""),
+        not squad_pick,
+        _pick_text(opp_pick, state.get("opp_note") or ""),
+        not opp_pick,
+    )
