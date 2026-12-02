@@ -1,5 +1,5 @@
 """Schedule results, youth teams, and starting XI from the last match."""
-from datetime import date
+from datetime import date, time
 from types import SimpleNamespace
 
 from services.schedule_roster import (
@@ -64,7 +64,7 @@ def test_team_labels_first_youth_and_affiliate():
     assert labels == {0: "First team", 1: "Youth", 2: "Castilla", 3: "C team"}
 
 
-def test_results_keep_youth_drop_friendlies_and_score_from_our_side():
+def test_results_are_first_team_only_and_drop_friendlies():
     fixtures = [
         _fx(away_club_uid=10, away_club_name="League FC", home_goals=3, away_goals=1),
         _fx(
@@ -94,18 +94,65 @@ def test_results_keep_youth_drop_friendlies_and_score_from_our_side():
             date=date(2026, 12, 5),
         ),
         _fx(played=False, away_club_uid=14, away_club_name="Future FC", date=date(2026, 12, 9)),
+        _fx(
+            played=False,
+            away_club_uid=15,
+            away_club_name="Soon FC",
+            date=date(2026, 12, 8),
+            kick_off_time=time(21, 0),
+            competition_name="Cup",
+        ),
+        _fx(
+            played=False,
+            home_club_uid=16,
+            home_club_name="Away FC",
+            away_club_uid=1,
+            away_club_name="Us",
+            date=date(2026, 12, 12),
+        ),
+        _fx(
+            played=False,
+            away_club_uid=17,
+            away_club_name="Fourth FC",
+            date=date(2026, 12, 20),
+        ),
+        _fx(
+            played=False,
+            home_team_slot=1,
+            away_club_uid=18,
+            away_club_name="Youth Future",
+            date=date(2026, 12, 7),
+        ),
+        _fx(
+            played=False,
+            competition_name="Friendly",
+            away_club_uid=19,
+            away_club_name="Friendly Future",
+            date=date(2026, 12, 6),
+        ),
+        _fx(
+            played=False,
+            away_club_uid=20,
+            away_club_name="Old FC",
+            date=date(2026, 11, 1),
+        ),
     ]
     labels = {1: {0: "First team", 1: "Youth"}}
-    schedule, last = collect_results(fixtures, {1}, labels)
+    schedule, last, upcoming = collect_results(fixtures, {1}, labels, today=date(2026, 12, 5))
     assert [(row["opponent"], row["result"], row["score"], row["team"]) for row in schedule] == [
         ("Cup FC", "W", "5–0", "First team"),
         ("League FC", "W", "3–1", "First team"),
-        ("Youth FC", "L", "0–2", "Youth"),
     ]
     assert last[(1, 0)]["opponent_uid"] == 13
     assert last[(10, 0)]["opponent_uid"] == 1
     assert (1, 1) in last
     assert all(row["opponent"] != "Friendly FC" for row in schedule)
+    assert [(row["opponent"], row["venue"], row["kickoff"], row["team"]) for row in upcoming] == [
+        ("Soon FC", "Home", "21:00", "First team"),
+        ("Future FC", "Home", "", "First team"),
+        ("Away FC", "Away", "", "First team"),
+    ]
+    assert [row["opponent_uid"] for row in upcoming] == [15, 14, 16]
 
 
 def test_starters_are_players_who_began_the_last_match():
@@ -193,7 +240,7 @@ def test_selected_result_filters_opponent_players():
     assert label.startswith("Cup FC")
 
 
-def test_pools_split_xi_first_team_and_youth():
+def test_pools_split_xi_first_team_and_everyone():
     rows = [
         {"key": "1", "name": "Starter", "team": "First team", "lineup": "Starting XI"},
         {"key": "2", "name": "Squad", "team": "First team", "lineup": ""},
@@ -202,7 +249,12 @@ def test_pools_split_xi_first_team_and_youth():
     ]
     assert [row["name"] for row in roster_pool(rows, "xi")] == ["Starter"]
     assert [row["name"] for row in roster_pool(rows, "first")] == ["Squad"]
-    assert [row["name"] for row in roster_pool(rows, "youth")] == ["Kid", "Castilla"]
+    assert [row["name"] for row in roster_pool(rows, "all")] == [
+        "Starter",
+        "Squad",
+        "Kid",
+        "Castilla",
+    ]
     kept = without_removed(rows, ["2"])
     assert draw_from_pool(kept, "first") is None
 
@@ -211,5 +263,5 @@ def test_pools_split_xi_first_team_and_youth():
         def choice(pool):
             return pool[-1]
 
-    picked = draw_from_pool(rows, "youth", rng=_Last())
+    picked = draw_from_pool(rows, "all", rng=_Last())
     assert picked["name"] == "Castilla"

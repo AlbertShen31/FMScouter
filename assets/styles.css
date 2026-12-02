@@ -844,6 +844,12 @@ body[data-theme="light"] .rs-busy-progress {
     color: var(--app-muted) !important;
 }
 
+.sched-roll-value {
+    min-width: 1.5rem;
+    color: var(--app-text);
+    font-variant-numeric: tabular-nums;
+}
+
 .form-control,
 .form-select {
     background-color: var(--app-input);

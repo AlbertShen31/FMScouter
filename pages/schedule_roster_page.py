@@ -1,6 +1,8 @@
 """Managed squad, youth teams, and results that filter opponent players."""
 from __future__ import annotations
 
+import random
+
 from dash import Input, Output, State, callback, ctx, dash_table, dcc, html, register_page
 import dash_bootstrap_components as dbc
 import dash_mantine_components as dmc
@@ -20,15 +22,15 @@ _SESSION = {
 _DRAW_KINDS = {
     "sched-squad-xi": ("squad", "xi"),
     "sched-squad-first": ("squad", "first"),
-    "sched-squad-youth": ("squad", "youth"),
+    "sched-squad-all": ("squad", "all"),
     "sched-opp-xi": ("opp", "xi"),
     "sched-opp-first": ("opp", "first"),
-    "sched-opp-youth": ("opp", "youth"),
+    "sched-opp-all": ("opp", "all"),
 }
 _EMPTY_POOL = {
     "xi": "No starting XI players left.",
     "first": "No first-team players left.",
-    "youth": "No youth-team players left.",
+    "all": "No players left.",
 }
 
 _COLUMNS_SQUAD = [
@@ -59,7 +61,7 @@ _COLUMN_WIDTHS = {
     "id": "130px",
     "team": "200px",
     "lineup": "120px",
-    "date": "110px",
+    "date": "160px",
     "opponent": "240px",
     "competition": "200px",
     "score": "80px",
@@ -133,8 +135,8 @@ def _draw_buttons(prefix: str) -> html.Div:
                 disabled=prefix == "sched-opp",
             ),
             dmc.Button(
-                "Random youth",
-                id=f"{prefix}-youth",
+                "All players",
+                id=f"{prefix}-all",
                 size="sm",
                 variant="light",
                 n_clicks=0,
@@ -194,10 +196,34 @@ def layout(**_kwargs):
                 className="d-flex align-items-center justify-content-between mb-2",
             ),
             html.P(
-                "First team and youth teams from the newest save in the default games folder. "
+                "Squad lists include youth teams. Results are first-team matches only. "
                 "Starting XI is who started the first team's last competitive match. "
                 "Friendlies are left out. Select a result to draw from that opponent.",
                 className="text-muted mb-3",
+            ),
+            dbc.Card(
+                dbc.CardBody(
+                    html.Div(
+                        [
+                            html.Span("1–11", className="text-muted"),
+                            dmc.Button(
+                                "Roll",
+                                id="sched-roll",
+                                size="sm",
+                                variant="light",
+                                n_clicks=0,
+                            ),
+                            html.Span(
+                                "—",
+                                id="sched-roll-value",
+                                className="fw-semibold sched-roll-value",
+                            ),
+                        ],
+                        className="d-flex align-items-center gap-2",
+                    ),
+                    className="py-2",
+                ),
+                className="mb-3",
             ),
             dcc.Loading(
                 html.Div(
@@ -254,6 +280,27 @@ def layout(**_kwargs):
         fluid=True,
         className="py-3",
     )
+
+
+def _results_rows(played: list[dict] | None, upcoming: list[dict] | None) -> list[dict]:
+    """Next fixtures first, then played results. Venue fills Result until a score exists."""
+    rows = []
+    for row in upcoming or []:
+        when = " ".join(part for part in (row.get("date"), row.get("kickoff")) if part)
+        rows.append(
+            {
+                "id": row.get("id"),
+                "date": when,
+                "team": row.get("team") or "First team",
+                "opponent": row.get("opponent") or "",
+                "opponent_uid": row.get("opponent_uid"),
+                "competition": row.get("competition") or "",
+                "score": "",
+                "result": row.get("venue") or "",
+            }
+        )
+    rows.extend(played or [])
+    return rows
 
 
 def _meta(result: dict) -> html.Div:
@@ -326,7 +373,7 @@ def render_schedule(_n_clicks):
     result = roster.load_schedule_roster(refresh=bool(_n_clicks))
     if not result.get("ok"):
         return _meta(result), "Results", [], None
-    schedule = result.get("schedule") or []
+    schedule = _results_rows(result.get("schedule") or [], result.get("upcoming") or [])
     return (
         _meta(result),
         f"Results · {len(schedule)}",
@@ -392,7 +439,7 @@ def filter_opponents(payload, selected_ids, session):
 @callback(
     Output("sched-opp-xi", "disabled"),
     Output("sched-opp-first", "disabled"),
-    Output("sched-opp-youth", "disabled"),
+    Output("sched-opp-all", "disabled"),
     Input("sched-results-table", "selected_row_ids"),
 )
 def gate_opponent_draw(selected_ids):
@@ -404,10 +451,10 @@ def gate_opponent_draw(selected_ids):
     Output("sched-session", "data"),
     Input("sched-squad-xi", "n_clicks"),
     Input("sched-squad-first", "n_clicks"),
-    Input("sched-squad-youth", "n_clicks"),
+    Input("sched-squad-all", "n_clicks"),
     Input("sched-opp-xi", "n_clicks"),
     Input("sched-opp-first", "n_clicks"),
-    Input("sched-opp-youth", "n_clicks"),
+    Input("sched-opp-all", "n_clicks"),
     Input("sched-squad-remove", "n_clicks"),
     Input("sched-opp-remove", "n_clicks"),
     Input("sched-reload", "n_clicks"),
@@ -472,6 +519,15 @@ def update_draw(
     state[f"{side}_pick"] = _public_pick(picked)
     state[f"{side}_note"] = ""
     return state
+
+
+@callback(
+    Output("sched-roll-value", "children"),
+    Input("sched-roll", "n_clicks"),
+    prevent_initial_call=True,
+)
+def roll_one_to_eleven(_n_clicks):
+    return str(random.randint(1, 11))
 
 
 @callback(

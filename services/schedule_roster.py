@@ -109,24 +109,29 @@ def collect_results(
     fixtures: Iterable[Any],
     our_club_uids: set[int],
     team_name_for: dict[int, dict[int, str]],
-) -> tuple[list[dict[str, Any]], dict[tuple[int, int], dict[str, Any]]]:
-    """Played, non-friendly results for our clubs, plus each club's last match.
+    *,
+    today: date | None = None,
+    upcoming_limit: int = 3,
+) -> tuple[list[dict[str, Any]], dict[tuple[int, int], dict[str, Any]], list[dict[str, Any]]]:
+    """Played first-team results, each club's last match, and the next fixtures.
 
     ``team_name_for`` maps club uid → slot → label for clubs on our side.
     The last-match map covers every club in the fixture list so an opponent's
     starting XI can use their own last result, not only matches against us.
+    Upcoming rows are the soonest unplayed, non-friendly first-team fixtures.
+    When ``today`` is set, only fixtures on or after that date are upcoming.
     """
     ours = {int(uid) for uid in our_club_uids}
     schedule: list[dict[str, Any]] = []
+    upcoming_rows: list[tuple] = []
     last: dict[tuple[int, int], tuple] = {}
     for fixture in fixtures:
         if is_friendly_competition(getattr(fixture, "competition_name", None)):
             continue
-        if not getattr(fixture, "played", False):
-            continue
         played_on = getattr(fixture, "date", None)
         if not isinstance(played_on, date):
             continue
+        played = bool(getattr(fixture, "played", False))
         home_uid = _as_int(getattr(fixture, "home_club_uid", None))
         away_uid = _as_int(getattr(fixture, "away_club_uid", None))
         if home_uid is None or away_uid is None or home_uid == away_uid:
@@ -138,19 +143,45 @@ def collect_results(
         home_goals = _as_int(getattr(fixture, "home_goals", None))
         away_goals = _as_int(getattr(fixture, "away_goals", None))
         competition = str(getattr(fixture, "competition_name", None) or "").strip()
-        kick = _kick(getattr(fixture, "kick_off_time", None))
+        kick_raw = getattr(fixture, "kick_off_time", None)
+        kick = _kick(kick_raw)
         sides = (
-            (home_uid, home_slot, home_name, home_goals, away_uid, away_slot, away_name, away_goals),
-            (away_uid, away_slot, away_name, away_goals, home_uid, home_slot, home_name, home_goals),
+            (home_uid, home_slot, home_name, home_goals, away_uid, away_slot, away_name, away_goals, "Home"),
+            (away_uid, away_slot, away_name, away_goals, home_uid, home_slot, home_name, home_goals, "Away"),
         )
-        for club_uid, slot, _name, goals_for, opp_uid, opp_slot, opp_name, goals_against in sides:
-            marker = (played_on, kick, opp_uid, opp_slot, opp_name)
-            key = (club_uid, slot)
-            if _later(marker, last.get(key)):
-                last[key] = marker
+        for club_uid, slot, _name, goals_for, opp_uid, opp_slot, opp_name, goals_against, venue in sides:
+            if played:
+                marker = (played_on, kick, opp_uid, opp_slot, opp_name)
+                key = (club_uid, slot)
+                if _later(marker, last.get(key)):
+                    last[key] = marker
             if club_uid not in ours or opp_uid in ours:
                 continue
             labels = team_name_for.get(club_uid) or {}
+            if labels.get(slot) != _FIRST:
+                continue
+            if not played:
+                if today is not None and played_on < today:
+                    continue
+                kickoff = kick.strftime("%H:%M") if isinstance(kick_raw, clock_time) else ""
+                row_id = f"{played_on.isoformat()}|{club_uid}|{slot}|{opp_uid}|{opp_slot}|{competition}"
+                upcoming_rows.append(
+                    (
+                        played_on,
+                        kick,
+                        {
+                            "id": row_id,
+                            "date": played_on.isoformat(),
+                            "kickoff": kickoff,
+                            "team": _FIRST,
+                            "opponent": opp_name,
+                            "opponent_uid": opp_uid,
+                            "competition": competition,
+                            "venue": venue,
+                        },
+                    )
+                )
+                continue
             row_id = f"{played_on.isoformat()}|{club_uid}|{slot}|{opp_uid}|{opp_slot}|{competition}"
             schedule.append(
                 {
@@ -170,6 +201,8 @@ def collect_results(
             )
     schedule.sort(key=lambda row: row["team"].casefold())
     schedule.sort(key=lambda row: row["date"], reverse=True)
+    upcoming_rows.sort(key=lambda item: (item[0], item[1], item[2]["opponent"].casefold()))
+    upcoming = [row for _day, _kick, row in upcoming_rows[: max(upcoming_limit, 0)]]
     last_matches = {
         key: {
             "date": marker[0],
@@ -179,7 +212,7 @@ def collect_results(
         }
         for key, marker in last.items()
     }
-    return schedule, last_matches
+    return schedule, last_matches, upcoming
 
 
 def starters_by_team(
@@ -338,7 +371,7 @@ def roster_pool(rows: Iterable[dict[str, Any]], kind: str) -> list[dict[str, Any
     """Players in one random-draw group.
 
     Starting XI is only players marked from the first-team result. First team
-    is the rest of that squad. Youth is every other team.
+    is the rest of that squad. All is every player still in the list.
     """
     if kind == "xi":
         return [row for row in rows if row.get("lineup") == _STARTING]
@@ -348,8 +381,8 @@ def roster_pool(rows: Iterable[dict[str, Any]], kind: str) -> list[dict[str, Any
             for row in rows
             if row.get("team") == _FIRST and row.get("lineup") != _STARTING
         ]
-    if kind == "youth":
-        return [row for row in rows if row.get("team") != _FIRST]
+    if kind == "all":
+        return list(rows)
     return []
 
 
@@ -411,10 +444,11 @@ def load_schedule_roster(
 ) -> dict[str, Any]:
     """Read the newest default ``.fm`` (or ``save_path``).
 
-    Friendlies are dropped. Results cover the managed club's first team, its
-    youth teams, and affiliate sides. Players are labeled First team, Youth,
-    or the affiliate name. Starting XI is only who started the first team's
-    last competitive match.
+    Friendlies are dropped. The results list is the first team only. Players
+    still include youth and reserve sides, labeled First team, Youth, or the
+    affiliate name. Starting XI is who started the first team's last
+    competitive match. ``upcoming`` is the next three unplayed first-team
+    fixtures on or after the in-game date.
     """
     global _cache
     raw = (save_path if save_path is not None else default_save_path()).strip()
@@ -507,12 +541,22 @@ def _read_schedule_roster(path: Path) -> dict[str, Any]:
                         force_name=club["name"] or _YOUTH,
                     )
 
-                schedule, last_matches = collect_results(
+                game_date = getattr(info, "game_date", None)
+                if not isinstance(game_date, date):
+                    game_date = None
+                game_label = str(getattr(info, "game", "") or "")
+                schedule, last_matches, upcoming = collect_results(
                     career_save.fixtures(),
                     our_ids,
                     labels_by_club,
+                    today=game_date,
                 )
                 opponent_uids = {int(row["opponent_uid"]) for row in schedule}
+                opponent_uids.update(
+                    int(row["opponent_uid"])
+                    for row in upcoming
+                    if row.get("opponent_uid") is not None
+                )
                 relevant = set(our_ids)
                 relevant.update(opponent_uids)
                 for uid in list(relevant):
@@ -555,8 +599,6 @@ def _read_schedule_roster(path: Path) -> dict[str, Any]:
                     starters=starters,
                     club_names=names_by_uid,
                 )
-                game_date = getattr(info, "game_date", None)
-                game_label = str(getattr(info, "game", "") or "")
     except FileNotFoundError:
         return {"ok": False, "error": f"Save file not found: {path}"}
     except Exception as exc:
@@ -580,6 +622,7 @@ def _read_schedule_roster(path: Path) -> dict[str, Any]:
         "managed_club_name": managed_name or None,
         "competitions": competitions,
         "schedule": schedule,
+        "upcoming": upcoming,
         "squad": squad,
         "opponents": opponents,
         "elapsed_ms": int((time.perf_counter() - started) * 1000),
