@@ -8,7 +8,11 @@ from datetime import date, time as clock_time
 from pathlib import Path
 from typing import Any, Iterable
 
-from services.fmsave_export import competition_name_map, default_save_path
+from services.fmsave_export import (
+    competition_name_map,
+    default_fm_games_dirs,
+    default_save_path,
+)
 
 _cache_lock = threading.Lock()
 _cache: dict[str, Any] | None = None
@@ -402,6 +406,80 @@ def draw_from_pool(
     return rng.choice(pool)
 
 
+def resolve_save_name(
+    name: str | None,
+    *,
+    games_dirs: Iterable[Path] | None = None,
+) -> tuple[str | None, str | None]:
+    """Resolve a typed save name to a ``.fm`` path.
+
+    A full path is used as given. A file name is matched in the FM games
+    folders, with ``.fm`` added when it was left off. The newest match wins
+    when more than one edition has that name. Returns ``(path, error)``.
+    """
+    raw = (name or "").strip().strip('"').strip("'")
+    if not raw:
+        return None, "Enter a save file name."
+    path = Path(raw).expanduser()
+    if path.is_file():
+        return str(path.resolve()), None
+    looks_like_path = (
+        path.is_absolute() or "/" in raw or "\\" in raw or raw.startswith("~")
+    )
+    if looks_like_path:
+        return None, f"No save file found at {path}."
+
+    names = [path.name]
+    if path.suffix.lower() != ".fm":
+        names.append(f"{path.name}.fm")
+    wanted = {item.casefold() for item in names}
+    folders = list(games_dirs) if games_dirs is not None else list(default_fm_games_dirs())
+    matches: list[Path] = []
+    for folder in folders:
+        if not folder.is_dir():
+            continue
+        for candidate in folder.glob("*.fm"):
+            if candidate.is_file() and candidate.name.casefold() in wanted:
+                matches.append(candidate)
+    if not matches:
+        return None, f"No save named {path.name} in the games folder."
+    matches.sort(key=lambda item: item.stat().st_mtime, reverse=True)
+    return str(matches[0].resolve()), None
+
+
+def result_table_rows(
+    played: list[dict[str, Any]] | None,
+    upcoming: list[dict[str, Any]] | None,
+) -> list[dict[str, Any]]:
+    """Played and unplayed fixtures, latest date first.
+
+    An unplayed fixture keeps its place by date. Venue fills Result until a
+    score exists, and kickoff is shown on the date.
+    """
+    pending: list[tuple[tuple[str, str], dict[str, Any]]] = []
+    for row in upcoming or []:
+        when = " ".join(part for part in (row.get("date"), row.get("kickoff")) if part)
+        pending.append(
+            (
+                (str(row.get("date") or ""), str(row.get("kickoff") or "")),
+                {
+                    "id": row.get("id"),
+                    "date": when,
+                    "team": row.get("team") or "First team",
+                    "opponent": row.get("opponent") or "",
+                    "opponent_uid": row.get("opponent_uid"),
+                    "competition": row.get("competition") or "",
+                    "score": "",
+                    "result": row.get("venue") or "",
+                },
+            )
+        )
+    for row in played or []:
+        pending.append(((str(row.get("date") or ""), ""), dict(row)))
+    pending.sort(key=lambda item: item[0], reverse=True)
+    return [row for _sort, row in pending]
+
+
 def visible_opponents(
     opponents: list[dict[str, Any]],
     schedule: list[dict[str, Any]],
@@ -609,7 +687,11 @@ def _read_schedule_roster(path: Path) -> dict[str, Any]:
         }
 
     competitions = sorted(
-        {row["competition"] for row in schedule if row.get("competition")},
+        {
+            row["competition"]
+            for row in (*schedule, *upcoming)
+            if row.get("competition")
+        },
         key=str.casefold,
     )
     return {

@@ -3,7 +3,18 @@ from __future__ import annotations
 
 import random
 
-from dash import Input, Output, State, callback, ctx, dash_table, dcc, html, register_page
+from dash import (
+    Input,
+    Output,
+    State,
+    callback,
+    ctx,
+    dash_table,
+    dcc,
+    html,
+    no_update,
+    register_page,
+)
 import dash_bootstrap_components as dbc
 import dash_mantine_components as dmc
 
@@ -73,7 +84,7 @@ def _table(
     table_id: str,
     columns: list[dict],
     *,
-    selectable: bool = False,
+    selectable: str | bool = False,
     page_size: int = 25,
 ) -> dash_table.DataTable:
     conditional = []
@@ -97,7 +108,7 @@ def _table(
         sort_action="native",
         sort_mode="multi",
         filter_action="native",
-        row_selectable="multi" if selectable else False,
+        row_selectable=_row_selectable(selectable),
         selected_rows=[],
         selected_row_ids=[],
         fill_width=False,
@@ -113,6 +124,14 @@ def _table(
         style_header=style_header(),
         style_header_conditional=conditional,
     )
+
+
+def _row_selectable(selectable: str | bool) -> str | bool:
+    if selectable is True:
+        return "multi"
+    if selectable in ("single", "multi"):
+        return selectable
+    return False
 
 
 def _draw_buttons(prefix: str) -> html.Div:
@@ -170,11 +189,26 @@ def layout(**_kwargs):
         [
             dcc.Store(id="sched-payload"),
             dcc.Store(id="sched-session", data=dict(_SESSION)),
+            dcc.Store(id="sched-active-save"),
             html.Div(
                 [
-                    html.H4("Schedule", className="mb-2"),
+                    html.H4("Schedule", className="mb-0"),
                     html.Div(
                         [
+                            dmc.TextInput(
+                                id="sched-file-name",
+                                placeholder="Save file name",
+                                size="sm",
+                                className="sched-file-name",
+                                n_submit=0,
+                            ),
+                            dmc.Button(
+                                "Load",
+                                id="sched-load",
+                                size="sm",
+                                variant="light",
+                                n_clicks=0,
+                            ),
                             dmc.Button(
                                 "Show all clubs",
                                 id="sched-clear",
@@ -190,10 +224,10 @@ def layout(**_kwargs):
                                 n_clicks=0,
                             ),
                         ],
-                        className="d-flex gap-2",
+                        className="d-flex flex-wrap align-items-center gap-2",
                     ),
                 ],
-                className="d-flex align-items-center justify-content-between mb-2",
+                className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2",
             ),
             html.P(
                 "Squad lists include youth teams. Results are first-team matches only. "
@@ -246,10 +280,10 @@ def layout(**_kwargs):
                             [
                                 dbc.CardHeader(id="sched-results-caption", children="Results"),
                                 dbc.CardBody(
-                                    _table(
+                                        _table(
                                         "sched-results-table",
                                         _COLUMNS_RESULTS,
-                                        selectable=True,
+                                        selectable="single",
                                         page_size=15,
                                     )
                                 ),
@@ -282,27 +316,6 @@ def layout(**_kwargs):
     )
 
 
-def _results_rows(played: list[dict] | None, upcoming: list[dict] | None) -> list[dict]:
-    """Next fixtures first, then played results. Venue fills Result until a score exists."""
-    rows = []
-    for row in upcoming or []:
-        when = " ".join(part for part in (row.get("date"), row.get("kickoff")) if part)
-        rows.append(
-            {
-                "id": row.get("id"),
-                "date": when,
-                "team": row.get("team") or "First team",
-                "opponent": row.get("opponent") or "",
-                "opponent_uid": row.get("opponent_uid"),
-                "competition": row.get("competition") or "",
-                "score": "",
-                "result": row.get("venue") or "",
-            }
-        )
-    rows.extend(played or [])
-    return rows
-
-
 def _meta(result: dict) -> html.Div:
     if not result.get("ok"):
         return html.Div(
@@ -318,7 +331,7 @@ def _meta(result: dict) -> html.Div:
             result.get("save_name"),
             game,
             when,
-            f"{len(result.get('schedule') or [])} results",
+            f"{len(result.get('schedule') or []) + len(result.get('upcoming') or [])} results",
         )
         if part
     )
@@ -367,13 +380,32 @@ def _public_pick(row: dict) -> dict:
     Output("sched-results-caption", "children"),
     Output("sched-results-table", "data"),
     Output("sched-payload", "data"),
+    Output("sched-active-save", "data"),
     Input("sched-reload", "n_clicks"),
+    Input("sched-load", "n_clicks"),
+    Input("sched-file-name", "n_submit"),
+    State("sched-file-name", "value"),
+    State("sched-active-save", "data"),
 )
-def render_schedule(_n_clicks):
-    result = roster.load_schedule_roster(refresh=bool(_n_clicks))
+def render_schedule(_reload, _load, _submit, file_name, active):
+    active = active if isinstance(active, dict) else {}
+    triggered = ctx.triggered_id
+    clicking_load = triggered in ("sched-load", "sched-file-name") and (
+        (triggered == "sched-load" and _load) or (triggered == "sched-file-name" and _submit)
+    )
+    refreshing = triggered == "sched-reload" and bool(_reload)
+    path = active.get("path")
+    if clicking_load:
+        path, error = roster.resolve_save_name(file_name)
+        if error:
+            return _meta({"ok": False, "error": error}), no_update, no_update, no_update, no_update
+    elif not refreshing:
+        path = None
+    result = roster.load_schedule_roster(path, refresh=bool(clicking_load or refreshing))
+    stored = {"path": result.get("save_path") or path, "rev": int(active.get("rev") or 0) + 1}
     if not result.get("ok"):
-        return _meta(result), "Results", [], None
-    schedule = _results_rows(result.get("schedule") or [], result.get("upcoming") or [])
+        return _meta(result), "Results", [], None, stored
+    schedule = roster.result_table_rows(result.get("schedule") or [], result.get("upcoming") or [])
     return (
         _meta(result),
         f"Results · {len(schedule)}",
@@ -384,6 +416,7 @@ def render_schedule(_n_clicks):
             "squad": result.get("squad") or [],
             "opponents": result.get("opponents") or [],
         },
+        stored,
     )
 
 
@@ -409,10 +442,10 @@ def render_squad(payload, session):
     Output("sched-results-table", "selected_row_ids"),
     Output("sched-results-table", "selected_rows"),
     Input("sched-clear", "n_clicks"),
-    Input("sched-reload", "n_clicks"),
+    Input("sched-active-save", "data"),
     prevent_initial_call=True,
 )
-def clear_result_selection(_clear_clicks, _reload_clicks):
+def clear_result_selection(_clear_clicks, _active_save):
     return [], []
 
 
@@ -457,7 +490,7 @@ def gate_opponent_draw(selected_ids):
     Input("sched-opp-all", "n_clicks"),
     Input("sched-squad-remove", "n_clicks"),
     Input("sched-opp-remove", "n_clicks"),
-    Input("sched-reload", "n_clicks"),
+    Input("sched-active-save", "data"),
     State("sched-session", "data"),
     State("sched-payload", "data"),
     State("sched-results-table", "selected_row_ids"),
@@ -472,7 +505,7 @@ def update_draw(
     _opp_youth,
     _squad_remove,
     _opp_remove,
-    _reload,
+    _active_save,
     session,
     payload,
     selected_ids,
@@ -482,7 +515,7 @@ def update_draw(
         state.update(session)
         state["removed"] = list(session.get("removed") or [])
     triggered = ctx.triggered_id
-    if triggered == "sched-reload":
+    if triggered == "sched-active-save":
         return dict(_SESSION)
     if triggered in ("sched-squad-remove", "sched-opp-remove"):
         side = "squad" if triggered == "sched-squad-remove" else "opp"

@@ -1,4 +1,5 @@
 """Schedule results, youth teams, and starting XI from the last match."""
+import os
 from datetime import date, time
 from types import SimpleNamespace
 
@@ -8,6 +9,8 @@ from services.schedule_roster import (
     draw_from_pool,
     is_friendly_competition,
     match_result,
+    resolve_save_name,
+    result_table_rows,
     roster_pool,
     starters_by_team,
     team_labels,
@@ -221,6 +224,76 @@ def test_players_keep_youth_and_starting_label():
         ("Opp XI", "First team", "Starting XI"),
         ("Opp Kid", "Youth", ""),
     ]
+
+
+def test_result_rows_put_latest_date_first_including_unplayed():
+    played = [
+        {
+            "id": "p1",
+            "date": "2026-12-05",
+            "opponent": "Cup FC",
+            "score": "5–0",
+            "result": "W",
+        },
+        {
+            "id": "p2",
+            "date": "2026-12-01",
+            "opponent": "League FC",
+            "score": "3–1",
+            "result": "W",
+        },
+    ]
+    upcoming = [
+        {
+            "id": "u1",
+            "date": "2026-12-08",
+            "kickoff": "21:00",
+            "opponent": "Soon FC",
+            "venue": "Home",
+        },
+        {"id": "u2", "date": "2026-12-09", "kickoff": "", "opponent": "Future FC", "venue": "Home"},
+        {"id": "u3", "date": "2026-12-12", "kickoff": "", "opponent": "Away FC", "venue": "Away"},
+    ]
+    rows = result_table_rows(played, upcoming)
+    assert [row["opponent"] for row in rows] == [
+        "Away FC",
+        "Future FC",
+        "Soon FC",
+        "Cup FC",
+        "League FC",
+    ]
+    assert rows[2]["date"] == "2026-12-08 21:00"
+    assert rows[2]["result"] == "Home"
+    assert rows[2]["score"] == ""
+    assert rows[3]["result"] == "W"
+
+
+def test_resolve_save_name_from_path_or_games_folder(tmp_path):
+    older = tmp_path / "fm26"
+    newer = tmp_path / "fm27"
+    older.mkdir()
+    newer.mkdir()
+    old_save = older / "Career.fm"
+    new_save = newer / "career.fm"
+    other = newer / "Other.fm"
+    old_save.write_bytes(b"old")
+    new_save.write_bytes(b"new")
+    other.write_bytes(b"other")
+    os.utime(old_save, (1_700_000_000, 1_700_000_000))
+    os.utime(new_save, (1_800_000_000, 1_800_000_000))
+    dirs = [older, newer]
+    found, error = resolve_save_name("Career", games_dirs=dirs)
+    assert error is None
+    assert found == str(new_save.resolve())
+    found, error = resolve_save_name(str(other), games_dirs=dirs)
+    assert error is None
+    assert found == str(other.resolve())
+    missing, error = resolve_save_name("Missing", games_dirs=dirs)
+    assert missing is None
+    assert error == "No save named Missing in the games folder."
+    empty, error = resolve_save_name("  ", games_dirs=dirs)
+    assert empty is None
+    assert error == "Enter a save file name."
 
 
 def test_selected_result_filters_opponent_players():

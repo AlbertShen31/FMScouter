@@ -850,6 +850,25 @@ body[data-theme="light"] .rs-busy-progress {
     font-variant-numeric: tabular-nums;
 }
 
+.sched-file-name {
+    width: 16rem;
+}
+
+.sched-file-name .mantine-TextInput-input {
+    background: var(--app-input);
+    color: var(--app-text);
+    border-color: var(--app-line);
+    min-height: 30px;
+}
+
+.sched-file-name .mantine-TextInput-input:focus {
+    border-color: var(--app-accent);
+}
+
+.sched-file-name .mantine-TextInput-input::placeholder {
+    color: var(--app-muted);
+}
+
 .form-control,
 .form-select {
     background-color: var(--app-input);
