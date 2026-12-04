@@ -1,13 +1,12 @@
 """Managed squad, youth teams, and results that filter opponent players."""
 from __future__ import annotations
 
-import random
-
 from dash import (
     Input,
     Output,
     State,
     callback,
+    clientside_callback,
     ctx,
     dash_table,
     dcc,
@@ -248,9 +247,13 @@ def layout(**_kwargs):
                                 n_clicks=0,
                             ),
                             html.Span(
-                                "—",
-                                id="sched-roll-value",
-                                className="fw-semibold sched-roll-value",
+                                html.Span(
+                                    "—",
+                                    id="sched-roll-value",
+                                    className="fw-semibold sched-roll-value",
+                                ),
+                                className="sched-roll-window",
+                                **{"aria-live": "polite"},
                             ),
                         ],
                         className="d-flex align-items-center gap-2",
@@ -554,13 +557,55 @@ def update_draw(
     return state
 
 
-@callback(
+clientside_callback(
+    """
+    function(n) {
+        if (!n) return window.dash_clientside.no_update;
+        const el = document.getElementById("sched-roll-value");
+        if (!el) return window.dash_clientside.no_update;
+        const finalVal = 1 + Math.floor(Math.random() * 11);
+        if (el._schedRollTimer) {
+            clearTimeout(el._schedRollTimer);
+            el._schedRollTimer = null;
+        }
+        const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        const land = () => {
+            el.textContent = String(finalVal);
+            el.classList.remove("sched-roll-spinning");
+            el.classList.remove("sched-roll-landed");
+            void el.offsetWidth;
+            el.classList.add("sched-roll-landed");
+            el._schedRollTimer = null;
+        };
+        if (reduce) {
+            land();
+            return window.dash_clientside.no_update;
+        }
+        el.classList.remove("sched-roll-landed");
+        el.classList.add("sched-roll-spinning");
+        const durationMs = 2000;
+        const steps = 16;
+        const weightSum = (steps * (steps - 1)) / 2;
+        let i = 0;
+        const tick = () => {
+            i += 1;
+            if (i >= steps) {
+                land();
+                return;
+            }
+            let next = 1 + Math.floor(Math.random() * 11);
+            if (String(next) === el.textContent) next = (next % 11) + 1;
+            el.textContent = String(next);
+            el._schedRollTimer = setTimeout(tick, Math.round((durationMs * i) / weightSum));
+        };
+        el._schedRollTimer = setTimeout(tick, Math.round(durationMs / weightSum));
+        return window.dash_clientside.no_update;
+    }
+    """,
     Output("sched-roll-value", "children"),
     Input("sched-roll", "n_clicks"),
     prevent_initial_call=True,
 )
-def roll_one_to_eleven(_n_clicks):
-    return str(random.randint(1, 11))
 
 
 @callback(

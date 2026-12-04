@@ -844,10 +844,58 @@ body[data-theme="light"] .rs-busy-progress {
     color: var(--app-muted) !important;
 }
 
+.sched-roll-window {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.4rem;
+    height: 1.85rem;
+    padding: 0 0.35rem;
+    overflow: hidden;
+    border-radius: 6px;
+    background: var(--app-input);
+    border: 1px solid var(--app-line);
+}
+
+.sched-roll-window:has(.sched-roll-spinning) {
+    border-color: var(--app-accent);
+}
+
 .sched-roll-value {
-    min-width: 1.5rem;
+    display: inline-block;
+    min-width: 1.25rem;
+    text-align: center;
     color: var(--app-text);
     font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+
+.sched-roll-value.sched-roll-spinning {
+    color: var(--app-accent);
+    animation: sched-roll-slot 80ms linear infinite;
+}
+
+.sched-roll-value.sched-roll-landed {
+    animation: sched-roll-land 240ms ease-out;
+}
+
+@keyframes sched-roll-slot {
+    0% { transform: translateY(-55%); opacity: 0.25; }
+    45% { transform: translateY(0); opacity: 1; }
+    100% { transform: translateY(55%); opacity: 0.25; }
+}
+
+@keyframes sched-roll-land {
+    0% { transform: scale(0.55); opacity: 0.4; }
+    55% { transform: scale(1.18); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sched-roll-value.sched-roll-spinning,
+    .sched-roll-value.sched-roll-landed {
+        animation: none;
+    }
 }
 
 .sched-file-name {
