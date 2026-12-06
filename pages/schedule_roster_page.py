@@ -30,15 +30,12 @@ _SESSION = {
     "opp_note": "",
 }
 _DRAW_KINDS = {
-    "sched-squad-xi": ("squad", "xi"),
     "sched-squad-first": ("squad", "first"),
     "sched-squad-all": ("squad", "all"),
-    "sched-opp-xi": ("opp", "xi"),
     "sched-opp-first": ("opp", "first"),
     "sched-opp-all": ("opp", "all"),
 }
 _EMPTY_POOL = {
-    "xi": "No starting XI players left.",
     "first": "No first-team players left.",
     "all": "No players left.",
 }
@@ -137,14 +134,6 @@ def _draw_buttons(prefix: str) -> html.Div:
     return html.Div(
         [
             dmc.Button(
-                "Random Starting XI",
-                id=f"{prefix}-xi",
-                size="sm",
-                variant="light",
-                n_clicks=0,
-                disabled=prefix == "sched-opp",
-            ),
-            dmc.Button(
                 "Random first team",
                 id=f"{prefix}-first",
                 size="sm",
@@ -230,7 +219,6 @@ def layout(**_kwargs):
             ),
             html.P(
                 "Squad lists include youth teams. Results are first-team matches only. "
-                "Starting XI is who started the first team's last competitive match. "
                 "Friendlies are left out. Select a result to draw from that opponent.",
                 className="text-muted mb-3",
             ),
@@ -473,22 +461,19 @@ def filter_opponents(payload, selected_ids, session):
 
 
 @callback(
-    Output("sched-opp-xi", "disabled"),
     Output("sched-opp-first", "disabled"),
     Output("sched-opp-all", "disabled"),
     Input("sched-results-table", "selected_row_ids"),
 )
 def gate_opponent_draw(selected_ids):
     locked = not selected_ids
-    return locked, locked, locked
+    return locked, locked
 
 
 @callback(
     Output("sched-session", "data"),
-    Input("sched-squad-xi", "n_clicks"),
     Input("sched-squad-first", "n_clicks"),
     Input("sched-squad-all", "n_clicks"),
-    Input("sched-opp-xi", "n_clicks"),
     Input("sched-opp-first", "n_clicks"),
     Input("sched-opp-all", "n_clicks"),
     Input("sched-squad-remove", "n_clicks"),
@@ -500,10 +485,8 @@ def gate_opponent_draw(selected_ids):
     prevent_initial_call=True,
 )
 def update_draw(
-    _squad_xi,
     _squad_first,
     _squad_youth,
-    _opp_xi,
     _opp_first,
     _opp_youth,
     _squad_remove,
