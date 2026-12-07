@@ -298,6 +298,8 @@ def layout(**_kwargs):
                         ),
                     ]
                 ),
+                id="sched-loading",
+                parent_className="sched-loading",
                 type="default",
                 color="var(--app-accent)",
             ),

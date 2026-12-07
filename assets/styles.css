@@ -898,6 +898,18 @@ body[data-theme="light"] .rs-busy-progress {
     }
 }
 
+/* dcc.Loading centers the spinner in the full content height; pin it near the top. */
+#sched-loading {
+    align-items: flex-start !important;
+    padding-top: 2.75rem;
+    box-sizing: border-box;
+}
+
+#sched-loading .dash-spinner {
+    position: sticky;
+    top: 5.25rem;
+}
+
 .sched-file-name {
     width: 16rem;
 }
