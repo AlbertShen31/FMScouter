@@ -17,7 +17,6 @@ from services.fmsave_export import (
 _cache_lock = threading.Lock()
 _cache: dict[str, Any] | None = None
 
-_STARTING = "Starting XI"
 _FIRST = "First team"
 _YOUTH = "Youth"
 
@@ -103,12 +102,6 @@ def _kick(value: Any) -> clock_time:
     return clock_time.min
 
 
-def _later(candidate: tuple, current: tuple | None) -> bool:
-    if current is None:
-        return True
-    return candidate[:2] >= current[:2]
-
-
 def collect_results(
     fixtures: Iterable[Any],
     our_club_uids: set[int],
@@ -116,19 +109,16 @@ def collect_results(
     *,
     today: date | None = None,
     upcoming_limit: int = 3,
-) -> tuple[list[dict[str, Any]], dict[tuple[int, int], dict[str, Any]], list[dict[str, Any]]]:
-    """Played first-team results, each club's last match, and the next fixtures.
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Played first-team results and the next fixtures.
 
     ``team_name_for`` maps club uid → slot → label for clubs on our side.
-    The last-match map covers every club in the fixture list so an opponent's
-    starting XI can use their own last result, not only matches against us.
     Upcoming rows are the soonest unplayed, non-friendly first-team fixtures.
     When ``today`` is set, only fixtures on or after that date are upcoming.
     """
     ours = {int(uid) for uid in our_club_uids}
     schedule: list[dict[str, Any]] = []
     upcoming_rows: list[tuple] = []
-    last: dict[tuple[int, int], tuple] = {}
     for fixture in fixtures:
         if is_friendly_competition(getattr(fixture, "competition_name", None)):
             continue
@@ -154,11 +144,6 @@ def collect_results(
             (away_uid, away_slot, away_name, away_goals, home_uid, home_slot, home_name, home_goals, "Away"),
         )
         for club_uid, slot, _name, goals_for, opp_uid, opp_slot, opp_name, goals_against, venue in sides:
-            if played:
-                marker = (played_on, kick, opp_uid, opp_slot, opp_name)
-                key = (club_uid, slot)
-                if _later(marker, last.get(key)):
-                    last[key] = marker
             if club_uid not in ours or opp_uid in ours:
                 continue
             labels = team_name_for.get(club_uid) or {}
@@ -207,51 +192,7 @@ def collect_results(
     schedule.sort(key=lambda row: row["date"], reverse=True)
     upcoming_rows.sort(key=lambda item: (item[0], item[1], item[2]["opponent"].casefold()))
     upcoming = [row for _day, _kick, row in upcoming_rows[: max(upcoming_limit, 0)]]
-    last_matches = {
-        key: {
-            "date": marker[0],
-            "opponent_uid": marker[2],
-            "opponent_slot": marker[3],
-            "opponent_name": marker[4],
-        }
-        for key, marker in last.items()
-    }
-    return schedule, last_matches, upcoming
-
-
-def starters_by_team(
-    stats: Iterable[Any],
-    last_matches: dict[tuple[int, int], dict[str, Any]],
-) -> dict[tuple[int, int], set[int]]:
-    """Player uids who started each team's last competitive match.
-
-    A starter has match statistics and no substitute minute. The match is the
-    one stored on ``last_matches`` for that club and team slot.
-    """
-    lookup: dict[tuple, list[tuple[int, int]]] = {}
-    for key, match in last_matches.items():
-        token = (match["date"], match["opponent_uid"], match["opponent_slot"])
-        lookup.setdefault(token, []).append(key)
-    found: dict[tuple[int, int], set[int]] = {key: set() for key in last_matches}
-    if not lookup:
-        return found
-    for record in stats:
-        if not getattr(record, "has_stats", False):
-            continue
-        if getattr(record, "entered_at_minute", None) is not None:
-            continue
-        player_uid = _as_int(getattr(record, "player_uid", None))
-        opponent_uid = _as_int(getattr(record, "opponent_club_uid", None))
-        if player_uid is None or opponent_uid is None:
-            continue
-        token = (
-            getattr(record, "date", None),
-            opponent_uid,
-            _slot(getattr(record, "opponent_team_slot", None)),
-        )
-        for key in lookup.get(token, ()):
-            found[key].add(player_uid)
-    return found
+    return schedule, upcoming
 
 
 def _player_name(player: Any) -> str:
@@ -280,10 +221,9 @@ def build_player_rows(
     labels_by_club: dict[int, dict[int, str]],
     teams_by_club: dict[int, list[tuple[int, int, bool]]],
     parent_of: dict[int, int],
-    starters: dict[tuple[int, int], set[int]],
     club_names: dict[int, str],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Squad rows and opponent rows with team and starting-XI labels.
+    """Squad rows and opponent rows with team labels.
 
     Opponent ``club_uids`` lists every club id that should reveal the player
     when that result is selected: their club, their parent, and an affiliate
@@ -326,16 +266,11 @@ def build_player_rows(
 
         labels = labels_by_club.get(club_uid) or {}
         team = labels.get(slot) or (_FIRST if slot == 0 else _YOUTH)
-        # Starting XI is only the side that started the club's last first-team match.
-        lineup = ""
-        if team == _FIRST and player_uid in starters.get((club_uid, 0), ()):
-            lineup = _STARTING
         row = {
             "key": str(player_uid),
             "name": _player_name(player),
             "id": _player_id(player),
             "team": team,
-            "lineup": lineup,
             "slot": slot,
         }
         if on_ours:
@@ -348,12 +283,11 @@ def build_player_rows(
         row["club_uids"] = sorted(show_for)
         opponent_rows.append(row)
 
-    squad.sort(key=lambda row: (row["slot"], row["lineup"] != _STARTING, row["name"].casefold()))
+    squad.sort(key=lambda row: (row["slot"], row["name"].casefold()))
     opponent_rows.sort(
         key=lambda row: (
             row["club"].casefold(),
             row["slot"],
-            row["lineup"] != _STARTING,
             row["name"].casefold(),
         )
     )
@@ -374,17 +308,11 @@ def without_removed(
 def roster_pool(rows: Iterable[dict[str, Any]], kind: str) -> list[dict[str, Any]]:
     """Players in one random-draw group.
 
-    Starting XI is only players marked from the first-team result. First team
-    is the rest of that squad. All is every player still in the list.
+    First team is every player labeled First team. All is every player still
+    in the list.
     """
-    if kind == "xi":
-        return [row for row in rows if row.get("lineup") == _STARTING]
     if kind == "first":
-        return [
-            row
-            for row in rows
-            if row.get("team") == _FIRST and row.get("lineup") != _STARTING
-        ]
+        return [row for row in rows if row.get("team") == _FIRST]
     if kind == "all":
         return list(rows)
     return []
@@ -524,8 +452,7 @@ def load_schedule_roster(
 
     Friendlies are dropped. The results list is the first team only. Players
     still include youth and reserve sides, labeled First team, Youth, or the
-    affiliate name. Starting XI is who started the first team's last
-    competitive match. ``upcoming`` is the next three unplayed first-team
+    affiliate name. ``upcoming`` is the next three unplayed first-team
     fixtures on or after the in-game date.
     """
     global _cache
@@ -623,7 +550,7 @@ def _read_schedule_roster(path: Path) -> dict[str, Any]:
                 if not isinstance(game_date, date):
                     game_date = None
                 game_label = str(getattr(info, "game", "") or "")
-                schedule, last_matches, upcoming = collect_results(
+                schedule, upcoming = collect_results(
                     career_save.fixtures(),
                     our_ids,
                     labels_by_club,
@@ -660,12 +587,6 @@ def _read_schedule_roster(path: Path) -> dict[str, Any]:
                     uid: list((clubs.get(uid) or {}).get("teams") or [])
                     for uid in relevant
                 }
-                kept_last = {
-                    key: match
-                    for key, match in last_matches.items()
-                    if key[0] in relevant
-                }
-                starters = starters_by_team(career_save.player_match_stats(), kept_last)
                 squad, opponents = build_player_rows(
                     career_save.players(),
                     managed_club_uid=managed_uid,
@@ -674,7 +595,6 @@ def _read_schedule_roster(path: Path) -> dict[str, Any]:
                     labels_by_club=labels_by_club,
                     teams_by_club=teams_by_club,
                     parent_of=parent_of,
-                    starters=starters,
                     club_names=names_by_uid,
                 )
     except FileNotFoundError:

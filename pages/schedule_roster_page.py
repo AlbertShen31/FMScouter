@@ -44,7 +44,6 @@ _COLUMNS_SQUAD = [
     {"name": "Name", "id": "name"},
     {"name": "ID", "id": "id"},
     {"name": "Team", "id": "team"},
-    {"name": "Lineup", "id": "lineup"},
 ]
 _COLUMNS_RESULTS = [
     {"name": "Date", "id": "date"},
@@ -59,7 +58,6 @@ _COLUMNS_OPPONENTS = [
     {"name": "Name", "id": "name"},
     {"name": "ID", "id": "id"},
     {"name": "Team", "id": "team"},
-    {"name": "Lineup", "id": "lineup"},
 ]
 
 _COLUMN_WIDTHS = {
@@ -67,7 +65,6 @@ _COLUMN_WIDTHS = {
     "name": "220px",
     "id": "130px",
     "team": "200px",
-    "lineup": "120px",
     "date": "160px",
     "opponent": "240px",
     "competition": "200px",
@@ -341,7 +338,6 @@ def _table_player(row: dict, *, club: bool) -> dict:
         "name": row.get("name") or "",
         "id": row.get("id") or "",
         "team": row.get("team") or "",
-        "lineup": row.get("lineup") or "",
     }
     if club:
         shown["club"] = row.get("club") or ""
@@ -351,8 +347,6 @@ def _table_player(row: dict, *, club: bool) -> dict:
 def _pick_text(pick: dict | None, note: str) -> str:
     if pick:
         parts = [pick.get("club") or "", pick.get("name") or "", pick.get("id") or "", pick.get("team") or ""]
-        if pick.get("lineup"):
-            parts.append(pick["lineup"])
         return " · ".join(part for part in parts if part)
     return note or "No player selected."
 
@@ -364,7 +358,6 @@ def _public_pick(row: dict) -> dict:
         "name": row.get("name") or "",
         "id": row.get("id") or "",
         "team": row.get("team") or "",
-        "lineup": row.get("lineup") or "",
     }
 
 

@@ -1,4 +1,4 @@
-"""Schedule results, youth teams, and starting XI from the last match."""
+"""Schedule results, youth teams, and roster draw pools."""
 import os
 from datetime import date, time
 from types import SimpleNamespace
@@ -12,7 +12,6 @@ from services.schedule_roster import (
     resolve_save_name,
     result_table_rows,
     roster_pool,
-    starters_by_team,
     team_labels,
     visible_opponents,
     without_removed,
@@ -141,14 +140,11 @@ def test_results_are_first_team_only_and_drop_friendlies():
         ),
     ]
     labels = {1: {0: "First team", 1: "Youth"}}
-    schedule, last, upcoming = collect_results(fixtures, {1}, labels, today=date(2026, 12, 5))
+    schedule, upcoming = collect_results(fixtures, {1}, labels, today=date(2026, 12, 5))
     assert [(row["opponent"], row["result"], row["score"], row["team"]) for row in schedule] == [
         ("Cup FC", "W", "5–0", "First team"),
         ("League FC", "W", "3–1", "First team"),
     ]
-    assert last[(1, 0)]["opponent_uid"] == 13
-    assert last[(10, 0)]["opponent_uid"] == 1
-    assert (1, 1) in last
     assert all(row["opponent"] != "Friendly FC" for row in schedule)
     assert [(row["opponent"], row["venue"], row["kickoff"], row["team"]) for row in upcoming] == [
         ("Soon FC", "Home", "21:00", "First team"),
@@ -158,41 +154,7 @@ def test_results_are_first_team_only_and_drop_friendlies():
     assert [row["opponent_uid"] for row in upcoming] == [15, 14, 16]
 
 
-def test_starters_are_players_who_began_the_last_match():
-    last = {
-        (1, 0): {"date": date(2026, 12, 5), "opponent_uid": 13, "opponent_slot": 0},
-    }
-    stats = [
-        SimpleNamespace(
-            player_uid=7,
-            has_stats=True,
-            entered_at_minute=None,
-            date=date(2026, 12, 5),
-            opponent_club_uid=13,
-            opponent_team_slot=0,
-        ),
-        SimpleNamespace(
-            player_uid=8,
-            has_stats=True,
-            entered_at_minute=60,
-            date=date(2026, 12, 5),
-            opponent_club_uid=13,
-            opponent_team_slot=0,
-        ),
-        SimpleNamespace(
-            player_uid=9,
-            has_stats=False,
-            entered_at_minute=None,
-            date=date(2026, 12, 5),
-            opponent_club_uid=13,
-            opponent_team_slot=0,
-        ),
-    ]
-    found = starters_by_team(stats, last)
-    assert found[(1, 0)] == {7}
-
-
-def test_players_keep_youth_and_starting_label():
+def test_players_keep_youth_team_labels():
     players = [
         SimpleNamespace(name="Keeper", unique_id=1, club_uid=1, club_name="Us", uid=7, team_slot=0),
         SimpleNamespace(name="Bench", unique_id=2, club_uid=1, club_name="Us", uid=8, team_slot=0),
@@ -203,7 +165,6 @@ def test_players_keep_youth_and_starting_label():
     ]
     labels = {1: {0: "First team", 1: "Youth"}, 10: {0: "First team", 1: "Youth"}}
     teams = {1: [(0, 1, False), (1, 1, False)], 10: [(0, 10, False), (1, 10, False)]}
-    starters = {(1, 0): {7}, (1, 1): {9}, (10, 0): {20}, (10, 1): {21}}
     squad, opponents = build_player_rows(
         players,
         managed_club_uid=1,
@@ -212,17 +173,16 @@ def test_players_keep_youth_and_starting_label():
         labels_by_club=labels,
         teams_by_club=teams,
         parent_of={},
-        starters=starters,
         club_names={1: "Us", 10: "League FC"},
     )
-    assert [(row["name"], row["team"], row["lineup"]) for row in squad] == [
-        ("Keeper", "First team", "Starting XI"),
-        ("Bench", "First team", ""),
-        ("Kid", "Youth", ""),
+    assert [(row["name"], row["team"]) for row in squad] == [
+        ("Bench", "First team"),
+        ("Keeper", "First team"),
+        ("Kid", "Youth"),
     ]
-    assert [(row["name"], row["team"], row["lineup"]) for row in opponents] == [
-        ("Opp XI", "First team", "Starting XI"),
-        ("Opp Kid", "Youth", ""),
+    assert [(row["name"], row["team"]) for row in opponents] == [
+        ("Opp XI", "First team"),
+        ("Opp Kid", "Youth"),
     ]
 
 
@@ -313,22 +273,21 @@ def test_selected_result_filters_opponent_players():
     assert label.startswith("Cup FC")
 
 
-def test_pools_split_xi_first_team_and_everyone():
+def test_pools_split_first_team_and_everyone():
     rows = [
-        {"key": "1", "name": "Starter", "team": "First team", "lineup": "Starting XI"},
-        {"key": "2", "name": "Squad", "team": "First team", "lineup": ""},
-        {"key": "3", "name": "Kid", "team": "Youth", "lineup": ""},
-        {"key": "4", "name": "Castilla", "team": "Castilla", "lineup": ""},
+        {"key": "1", "name": "Starter", "team": "First team"},
+        {"key": "2", "name": "Squad", "team": "First team"},
+        {"key": "3", "name": "Kid", "team": "Youth"},
+        {"key": "4", "name": "Castilla", "team": "Castilla"},
     ]
-    assert [row["name"] for row in roster_pool(rows, "xi")] == ["Starter"]
-    assert [row["name"] for row in roster_pool(rows, "first")] == ["Squad"]
+    assert [row["name"] for row in roster_pool(rows, "first")] == ["Starter", "Squad"]
     assert [row["name"] for row in roster_pool(rows, "all")] == [
         "Starter",
         "Squad",
         "Kid",
         "Castilla",
     ]
-    kept = without_removed(rows, ["2"])
+    kept = without_removed(rows, ["1", "2"])
     assert draw_from_pool(kept, "first") is None
 
     class _Last:
