@@ -47,11 +47,10 @@ _COLUMNS_SQUAD = [
 ]
 _COLUMNS_RESULTS = [
     {"name": "Date", "id": "date"},
-    {"name": "Team", "id": "team"},
     {"name": "Opponent", "id": "opponent"},
-    {"name": "Competition", "id": "competition"},
+    {"name": "Comp", "id": "competition"},
     {"name": "Score", "id": "score"},
-    {"name": "Result", "id": "result"},
+    {"name": "R", "id": "result"},
 ]
 _COLUMNS_OPPONENTS = [
     {"name": "Club", "id": "club"},
@@ -61,15 +60,22 @@ _COLUMNS_OPPONENTS = [
 ]
 
 _COLUMN_WIDTHS = {
-    "club": "240px",
-    "name": "220px",
-    "id": "130px",
-    "team": "200px",
-    "date": "160px",
-    "opponent": "240px",
-    "competition": "200px",
-    "score": "80px",
-    "result": "80px",
+    "club": "160px",
+    "name": "170px",
+    "id": "110px",
+    "team": "140px",
+    "date": "140px",
+    "opponent": "200px",
+    "competition": "180px",
+    "score": "72px",
+    "result": "72px",
+}
+_COLUMN_WIDTHS_RESULTS = {
+    "date": "108px",
+    "opponent": "140px",
+    "competition": "110px",
+    "score": "56px",
+    "result": "40px",
 }
 
 
@@ -79,10 +85,13 @@ def _table(
     *,
     selectable: str | bool = False,
     page_size: int = 25,
+    widths: dict[str, str] | None = None,
+    fill: bool = True,
 ) -> dash_table.DataTable:
+    width_map = widths or _COLUMN_WIDTHS
     conditional = []
     for column in columns:
-        width = _COLUMN_WIDTHS[column["id"]]
+        width = width_map[column["id"]]
         conditional.append(
             {
                 "if": {"column_id": column["id"]},
@@ -104,11 +113,11 @@ def _table(
         row_selectable=_row_selectable(selectable),
         selected_rows=[],
         selected_row_ids=[],
-        fill_width=False,
+        fill_width=fill,
         style_table={
             "overflowX": "auto",
             "borderRadius": "12px",
-            "width": "max-content",
+            "width": "100%",
             "minWidth": "0",
         },
         css=table_css(),
@@ -154,7 +163,7 @@ def _draw_buttons(prefix: str) -> html.Div:
 def _pick_row(prefix: str) -> html.Div:
     return html.Div(
         [
-            html.Div(id=f"{prefix}-pick", className="text-muted"),
+            html.Div(id=f"{prefix}-pick", className="text-muted sched-pick-text"),
             dmc.Button(
                 "Remove from list",
                 id=f"{prefix}-remove",
@@ -165,7 +174,28 @@ def _pick_row(prefix: str) -> html.Div:
                 disabled=True,
             ),
         ],
-        className="d-flex align-items-center gap-2 mb-3",
+        className="d-flex align-items-center gap-2 mb-3 sched-pick-row",
+    )
+
+
+def _roster_panel(side: str, caption_default: str, columns: list[dict]) -> html.Div:
+    return html.Div(
+        [
+            html.Div(
+                id=f"sched-{side}-caption",
+                children=caption_default,
+                className="sched-panel-caption",
+            ),
+            html.Div(
+                [
+                    _draw_buttons(f"sched-{side}"),
+                    _pick_row(f"sched-{side}"),
+                    _table(f"sched-{side}-table", columns, page_size=20),
+                ],
+                className="sched-panel-body",
+            ),
+        ],
+        className=f"sched-panel sched-panel-{side}",
     )
 
 
@@ -215,83 +245,83 @@ def layout(**_kwargs):
                 className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2",
             ),
             html.P(
-                "Squad lists include youth teams. Results are first-team matches only. "
-                "Friendlies are left out. Select a result to draw from that opponent.",
+                "Pick a result, then compare your squad and that opponent side by side. "
+                "Squad lists include youth teams; results are first-team matches only "
+                "(friendlies left out).",
                 className="text-muted mb-3",
-            ),
-            dbc.Card(
-                dbc.CardBody(
-                    html.Div(
-                        [
-                            html.Span("1–11", className="text-muted"),
-                            dmc.Button(
-                                "Roll",
-                                id="sched-roll",
-                                size="sm",
-                                variant="light",
-                                n_clicks=0,
-                            ),
-                            html.Span(
-                                html.Span(
-                                    "—",
-                                    id="sched-roll-value",
-                                    className="fw-semibold sched-roll-value",
-                                ),
-                                className="sched-roll-window",
-                                **{"aria-live": "polite"},
-                            ),
-                        ],
-                        className="d-flex align-items-center gap-2",
-                    ),
-                    className="py-2",
-                ),
-                className="mb-3",
             ),
             dcc.Loading(
                 html.Div(
                     [
                         html.Div(id="sched-meta"),
-                        dbc.Card(
+                        html.Div(
                             [
-                                dbc.CardHeader(id="sched-squad-caption", children="Squad"),
-                                dbc.CardBody(
+                                html.Div(
                                     [
-                                        _draw_buttons("sched-squad"),
-                                        _pick_row("sched-squad"),
-                                        _table("sched-squad-table", _COLUMNS_SQUAD),
-                                    ]
+                                        html.Div(
+                                            id="sched-results-caption",
+                                            children="Results",
+                                            className="sched-panel-caption",
+                                        ),
+                                        html.Div(
+                                            _table(
+                                                "sched-results-table",
+                                                _COLUMNS_RESULTS,
+                                                selectable="single",
+                                                page_size=15,
+                                                widths=_COLUMN_WIDTHS_RESULTS,
+                                            ),
+                                            className="sched-panel-body",
+                                        ),
+                                    ],
+                                    className="sched-panel sched-results-panel",
                                 ),
-                            ],
-                            className="mb-3",
-                        ),
-                        dbc.Card(
-                            [
-                                dbc.CardHeader(id="sched-results-caption", children="Results"),
-                                dbc.CardBody(
-                                        _table(
-                                        "sched-results-table",
-                                        _COLUMNS_RESULTS,
-                                        selectable="single",
-                                        page_size=15,
-                                    )
-                                ),
-                            ],
-                            className="mb-3",
-                        ),
-                        dbc.Card(
-                            [
-                                dbc.CardHeader(
-                                    id="sched-opp-caption",
-                                    children="Schedule clubs",
-                                ),
-                                dbc.CardBody(
+                                html.Div(
                                     [
-                                        _draw_buttons("sched-opp"),
-                                        _pick_row("sched-opp"),
-                                        _table("sched-opp-table", _COLUMNS_OPPONENTS),
-                                    ]
+                                        html.Div(
+                                            [
+                                                html.Span("1–11", className="text-muted"),
+                                                dmc.Button(
+                                                    "Roll",
+                                                    id="sched-roll",
+                                                    size="sm",
+                                                    variant="light",
+                                                    n_clicks=0,
+                                                ),
+                                                html.Span(
+                                                    html.Span(
+                                                        "—",
+                                                        id="sched-roll-value",
+                                                        className="fw-semibold sched-roll-value",
+                                                    ),
+                                                    className="sched-roll-window",
+                                                    **{"aria-live": "polite"},
+                                                ),
+                                                html.Span(
+                                                    "Select a result, then draw from either side.",
+                                                    className="text-muted sched-compare-hint",
+                                                ),
+                                            ],
+                                            className="sched-compare-toolbar",
+                                        ),
+                                        html.Div(
+                                            [
+                                                _roster_panel(
+                                                    "squad", "Squad", _COLUMNS_SQUAD
+                                                ),
+                                                _roster_panel(
+                                                    "opp",
+                                                    "Schedule clubs",
+                                                    _COLUMNS_OPPONENTS,
+                                                ),
+                                            ],
+                                            className="sched-compare",
+                                        ),
+                                    ],
+                                    className="sched-compare-pane",
                                 ),
                             ],
+                            className="sched-workspace",
                         ),
                     ]
                 ),
@@ -302,7 +332,7 @@ def layout(**_kwargs):
             ),
         ],
         fluid=True,
-        className="py-3",
+        className="py-3 sched-page",
     )
 
 
@@ -328,8 +358,9 @@ def _meta(result: dict) -> html.Div:
     return html.Div(
         [
             html.P(bits, className="text-muted mb-1"),
-            html.P(competitions, className="text-muted mb-3"),
-        ]
+            html.P(competitions, className="text-muted mb-2"),
+        ],
+        className="sched-meta",
     )
 
 
@@ -437,14 +468,17 @@ def clear_result_selection(_clear_clicks, _active_save):
 
 @callback(
     Output("sched-opp-table", "data"),
+    Output("sched-opp-table", "columns"),
     Output("sched-opp-caption", "children"),
     Input("sched-payload", "data"),
     Input("sched-results-table", "selected_row_ids"),
     Input("sched-session", "data"),
 )
 def filter_opponents(payload, selected_ids, session):
+    show_club = not selected_ids
+    columns = _COLUMNS_OPPONENTS if show_club else _COLUMNS_SQUAD
     if not payload:
-        return [], "Schedule clubs"
+        return [], columns, "Schedule clubs"
     removed = (session or {}).get("removed") or []
     opponents = roster.without_removed(payload.get("opponents") or [], removed)
     rows, caption = roster.visible_opponents(
@@ -452,7 +486,11 @@ def filter_opponents(payload, selected_ids, session):
         payload.get("schedule") or [],
         selected_ids or None,
     )
-    return [_table_player(row, club=True) for row in rows], caption
+    return (
+        [_table_player(row, club=show_club) for row in rows],
+        columns,
+        caption,
+    )
 
 
 @callback(
