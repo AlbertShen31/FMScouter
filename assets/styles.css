@@ -911,7 +911,12 @@ body[data-theme="light"] .rs-busy-progress {
 }
 
 .sched-file-name {
-    width: 16rem;
+    width: 22rem;
+    max-width: 100%;
+}
+
+.sched-file-name .mantine-TextInput-input[readonly] {
+    cursor: default;
 }
 
 .sched-file-name .mantine-TextInput-input {

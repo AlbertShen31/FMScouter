@@ -1,6 +1,8 @@
 """Managed squad, youth teams, and results that filter opponent players."""
 from __future__ import annotations
 
+from pathlib import Path
+
 from dash import (
     Input,
     Output,
@@ -18,6 +20,7 @@ import dash_bootstrap_components as dbc
 import dash_mantine_components as dmc
 
 from components.player_table import style_cell, style_header, table_css
+import services.fmsave_export as fms
 import services.schedule_roster as roster
 
 register_page(__name__, path="/schedule", name="Schedule")
@@ -212,10 +215,10 @@ def layout(**_kwargs):
                         [
                             dmc.TextInput(
                                 id="sched-file-name",
-                                placeholder="Save file name",
+                                placeholder="No save selected",
                                 size="sm",
                                 className="sched-file-name",
-                                n_submit=0,
+                                readOnly=True,
                             ),
                             dmc.Button(
                                 "Load",
@@ -398,30 +401,30 @@ def _public_pick(row: dict) -> dict:
     Output("sched-results-table", "data"),
     Output("sched-payload", "data"),
     Output("sched-active-save", "data"),
+    Output("sched-file-name", "value"),
     Input("sched-reload", "n_clicks"),
     Input("sched-load", "n_clicks"),
-    Input("sched-file-name", "n_submit"),
-    State("sched-file-name", "value"),
     State("sched-active-save", "data"),
 )
-def render_schedule(_reload, _load, _submit, file_name, active):
+def render_schedule(_reload, _load, active):
     active = active if isinstance(active, dict) else {}
     triggered = ctx.triggered_id
-    clicking_load = triggered in ("sched-load", "sched-file-name") and (
-        (triggered == "sched-load" and _load) or (triggered == "sched-file-name" and _submit)
-    )
+    clicking_load = triggered == "sched-load" and bool(_load)
     refreshing = triggered == "sched-reload" and bool(_reload)
     path = active.get("path")
     if clicking_load:
-        path, error = roster.resolve_save_name(file_name)
-        if error:
-            return _meta({"ok": False, "error": error}), no_update, no_update, no_update, no_update
+        seed = path or fms.default_save_path()
+        picked = fms.pick_fm_save_files(seed, multiple=False)
+        if not picked:
+            return no_update, no_update, no_update, no_update, no_update, no_update
+        path = picked[0]
     elif not refreshing:
         path = None
     result = roster.load_schedule_roster(path, refresh=bool(clicking_load or refreshing))
     stored = {"path": result.get("save_path") or path, "rev": int(active.get("rev") or 0) + 1}
+    shown = result.get("save_name") or (Path(str(path)).name if path else "")
     if not result.get("ok"):
-        return _meta(result), "Results", [], None, stored
+        return _meta(result), "Results", [], None, stored, shown
     schedule = roster.result_table_rows(result.get("schedule") or [], result.get("upcoming") or [])
     return (
         _meta(result),
@@ -434,6 +437,7 @@ def render_schedule(_reload, _load, _submit, file_name, active):
             "opponents": result.get("opponents") or [],
         },
         stored,
+        shown,
     )
 
 
