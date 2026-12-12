@@ -205,9 +205,8 @@ def _roster_panel(side: str, caption_default: str, columns: list[dict]) -> html.
 def layout(**_kwargs):
     return dbc.Container(
         [
-            dcc.Store(id="sched-payload"),
-            dcc.Store(id="sched-session", data=dict(_SESSION)),
-            dcc.Store(id="sched-active-save"),
+            # Page-local sentinel so store-driven callbacks cannot fire off /schedule.
+            dcc.Store(id="sched-page", data=True),
             html.Div(
                 [
                     html.H4("Schedule", className="mb-0"),
@@ -395,33 +394,12 @@ def _public_pick(row: dict) -> dict:
     }
 
 
-@callback(
-    Output("sched-meta", "children"),
-    Output("sched-results-caption", "children"),
-    Output("sched-results-table", "data"),
-    Output("sched-payload", "data"),
-    Output("sched-active-save", "data"),
-    Output("sched-file-name", "value"),
-    Input("sched-reload", "n_clicks"),
-    Input("sched-load", "n_clicks"),
-    State("sched-active-save", "data"),
-)
-def render_schedule(_reload, _load, active):
-    active = active if isinstance(active, dict) else {}
-    triggered = ctx.triggered_id
-    clicking_load = triggered == "sched-load" and bool(_load)
-    refreshing = triggered == "sched-reload" and bool(_reload)
-    path = active.get("path")
-    if clicking_load:
-        seed = path or fms.default_save_path()
-        picked = fms.pick_fm_save_files(seed, multiple=False)
-        if not picked:
-            return no_update, no_update, no_update, no_update, no_update, no_update
-        path = picked[0]
-    elif not refreshing:
-        path = None
-    result = roster.load_schedule_roster(path, refresh=bool(clicking_load or refreshing))
-    stored = {"path": result.get("save_path") or path, "rev": int(active.get("rev") or 0) + 1}
+def _schedule_outputs(result: dict, *, path: str | None, active: dict, bump_rev: bool):
+    save_path = result.get("save_path") or path
+    if bump_rev:
+        stored = {"path": save_path, "rev": int(active.get("rev") or 0) + 1}
+    else:
+        stored = no_update
     shown = result.get("save_name") or (Path(str(path)).name if path else "")
     if not result.get("ok"):
         return _meta(result), "Results", [], None, stored, shown
@@ -442,12 +420,84 @@ def render_schedule(_reload, _load, active):
 
 
 @callback(
+    Output("sched-meta", "children"),
+    Output("sched-results-caption", "children"),
+    Output("sched-results-table", "data"),
+    Output("sched-payload", "data"),
+    Output("sched-active-save", "data"),
+    Output("sched-file-name", "value"),
+    Input("sched-reload", "n_clicks"),
+    Input("sched-load", "n_clicks"),
+    State("sched-active-save", "data"),
+)
+def restore_schedule(_reload, _load, active):
+    """Fill the page on enter/remount. Load/Reload clicks are handled below."""
+    triggered = ctx.triggered_id
+    if triggered == "sched-load" and _load:
+        return (no_update,) * 6
+    if triggered == "sched-reload" and _reload:
+        return (no_update,) * 6
+    active = active if isinstance(active, dict) else {}
+    path = active.get("path")
+    if path:
+        result = roster.load_schedule_roster(path, refresh=False)
+        return _schedule_outputs(result, path=path, active=active, bump_rev=False)
+    result = roster.load_schedule_roster(None, refresh=False)
+    return _schedule_outputs(
+        result,
+        path=result.get("save_path"),
+        active=active,
+        bump_rev=True,
+    )
+
+
+@callback(
+    Output("sched-meta", "children", allow_duplicate=True),
+    Output("sched-results-caption", "children", allow_duplicate=True),
+    Output("sched-results-table", "data", allow_duplicate=True),
+    Output("sched-payload", "data", allow_duplicate=True),
+    Output("sched-active-save", "data", allow_duplicate=True),
+    Output("sched-file-name", "value", allow_duplicate=True),
+    Output("sched-session", "data", allow_duplicate=True),
+    Output("sched-result-selection", "data", allow_duplicate=True),
+    Input("sched-reload", "n_clicks"),
+    Input("sched-load", "n_clicks"),
+    State("sched-active-save", "data"),
+    prevent_initial_call=True,
+)
+def load_schedule(_reload, _load, active):
+    """Load/Reload only — page-local inputs, so this never runs off /schedule."""
+    active = active if isinstance(active, dict) else {}
+    triggered = ctx.triggered_id
+    clicking_load = triggered == "sched-load" and bool(_load)
+    refreshing = triggered == "sched-reload" and bool(_reload)
+    if not clicking_load and not refreshing:
+        return (no_update,) * 8
+    prev_path = active.get("path")
+    if clicking_load:
+        seed = prev_path or fms.default_save_path()
+        picked = fms.pick_fm_save_files(seed, multiple=False)
+        if not picked:
+            return (no_update,) * 8
+        path = picked[0]
+    else:
+        path = prev_path
+    result = roster.load_schedule_roster(path, refresh=True)
+    ui = _schedule_outputs(result, path=path, active=active, bump_rev=True)
+    new_path = result.get("save_path") or path
+    if new_path != prev_path:
+        return (*ui, dict(_SESSION), [])
+    return (*ui, no_update, no_update)
+
+
+@callback(
     Output("sched-squad-caption", "children"),
     Output("sched-squad-table", "data"),
+    Input("sched-page", "data"),
     Input("sched-payload", "data"),
     Input("sched-session", "data"),
 )
-def render_squad(payload, session):
+def render_squad(_page, payload, session):
     removed = (session or {}).get("removed") or []
     if not payload:
         return "Squad", []
@@ -460,25 +510,59 @@ def render_squad(payload, session):
 
 
 @callback(
-    Output("sched-results-table", "selected_row_ids"),
-    Output("sched-results-table", "selected_rows"),
-    Input("sched-clear", "n_clicks"),
-    Input("sched-active-save", "data"),
+    Output("sched-result-selection", "data"),
+    Input("sched-results-table", "selected_row_ids"),
     prevent_initial_call=True,
 )
-def clear_result_selection(_clear_clicks, _active_save):
-    return [], []
+def persist_result_selection(selected_ids):
+    return list(selected_ids or [])
+
+
+@callback(
+    Output("sched-results-table", "selected_row_ids"),
+    Output("sched-results-table", "selected_rows"),
+    Output("sched-result-selection", "data", allow_duplicate=True),
+    Input("sched-clear", "n_clicks"),
+    prevent_initial_call=True,
+)
+def clear_result_selection(_clear_clicks):
+    return [], [], []
+
+
+@callback(
+    Output("sched-results-table", "selected_row_ids", allow_duplicate=True),
+    Output("sched-results-table", "selected_rows", allow_duplicate=True),
+    Input("sched-results-table", "data"),
+    State("sched-result-selection", "data"),
+    prevent_initial_call="initial_duplicate",
+)
+def restore_result_selection(data, selection):
+    ids = [row_id for row_id in (selection or []) if row_id is not None]
+    if not data or not ids:
+        return [], []
+    wanted = set(ids)
+    rows = [
+        index
+        for index, row in enumerate(data)
+        if row.get("id") in wanted
+    ]
+    if not rows:
+        return [], []
+    # Single-select table: keep the first persisted match.
+    chosen = data[rows[0]].get("id")
+    return [chosen], [rows[0]]
 
 
 @callback(
     Output("sched-opp-table", "data"),
     Output("sched-opp-table", "columns"),
     Output("sched-opp-caption", "children"),
+    Input("sched-page", "data"),
     Input("sched-payload", "data"),
     Input("sched-results-table", "selected_row_ids"),
     Input("sched-session", "data"),
 )
-def filter_opponents(payload, selected_ids, session):
+def filter_opponents(_page, payload, selected_ids, session):
     show_club = not selected_ids
     columns = _COLUMNS_OPPONENTS if show_club else _COLUMNS_SQUAD
     if not payload:
@@ -515,7 +599,6 @@ def gate_opponent_draw(selected_ids):
     Input("sched-opp-all", "n_clicks"),
     Input("sched-squad-remove", "n_clicks"),
     Input("sched-opp-remove", "n_clicks"),
-    Input("sched-active-save", "data"),
     State("sched-session", "data"),
     State("sched-payload", "data"),
     State("sched-results-table", "selected_row_ids"),
@@ -528,7 +611,6 @@ def update_draw(
     _opp_youth,
     _squad_remove,
     _opp_remove,
-    _active_save,
     session,
     payload,
     selected_ids,
@@ -538,8 +620,6 @@ def update_draw(
         state.update(session)
         state["removed"] = list(session.get("removed") or [])
     triggered = ctx.triggered_id
-    if triggered == "sched-active-save":
-        return dict(_SESSION)
     if triggered in ("sched-squad-remove", "sched-opp-remove"):
         side = "squad" if triggered == "sched-squad-remove" else "opp"
         pick = state.get(f"{side}_pick") or {}
@@ -633,9 +713,10 @@ clientside_callback(
     Output("sched-squad-remove", "disabled"),
     Output("sched-opp-pick", "children"),
     Output("sched-opp-remove", "disabled"),
+    Input("sched-page", "data"),
     Input("sched-session", "data"),
 )
-def render_picks(session):
+def render_picks(_page, session):
     state = session or _SESSION
     squad_pick = state.get("squad_pick")
     opp_pick = state.get("opp_pick")

@@ -99,6 +99,20 @@ app.layout = dmc.MantineProvider(
         ),
         dcc.Store(id="sf-club", data={}, storage_type="session"),
         dcc.Store(id="st-persist", data={}, storage_type="session"),
+        dcc.Store(id="sched-payload", storage_type="session"),
+        dcc.Store(
+            id="sched-session",
+            data={
+                "removed": [],
+                "squad_pick": None,
+                "opp_pick": None,
+                "squad_note": "",
+                "opp_note": "",
+            },
+            storage_type="session",
+        ),
+        dcc.Store(id="sched-active-save", storage_type="session"),
+        dcc.Store(id="sched-result-selection", data=[], storage_type="session"),
         dcc.Store(id="active-career", data=initial_active_career_store()),
         html.Div(id="ui-settings-css"),
         dbc.Navbar(
