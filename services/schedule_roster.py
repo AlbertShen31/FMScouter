@@ -413,9 +413,9 @@ def visible_opponents(
     schedule: list[dict[str, Any]],
     selected_ids: list[str] | None,
 ) -> tuple[list[dict[str, Any]], str]:
-    """Players for the selected results, or every schedule club when none are selected."""
+    """Players for the selected results only; empty until a result is selected."""
     if not selected_ids:
-        return opponents, f"Schedule clubs · {len(opponents)} players"
+        return [], "Schedule clubs"
     selected = set(selected_ids)
     wanted: set[int] = set()
     names: list[str] = []

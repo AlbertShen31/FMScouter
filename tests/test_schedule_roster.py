@@ -265,9 +265,9 @@ def test_selected_result_filters_opponent_players():
         {"id": "a", "opponent": "League FC", "opponent_uid": 10},
         {"id": "b", "opponent": "Cup FC", "opponent_uid": 13},
     ]
-    all_rows, all_label = visible_opponents(opponents, schedule, None)
-    assert len(all_rows) == 2
-    assert "2 players" in all_label
+    empty_rows, empty_label = visible_opponents(opponents, schedule, None)
+    assert empty_rows == []
+    assert empty_label == "Schedule clubs"
     picked, label = visible_opponents(opponents, schedule, ["b"])
     assert [row["name"] for row in picked] == ["B"]
     assert label.startswith("Cup FC")
