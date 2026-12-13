@@ -1,0 +1,932 @@
+{
+  ".github/dependabot.yml": {
+    "mtime": 1795733524.8996532,
+    "seen": 1797102772.049369,
+    "ast_hash": "67f9d600bb1c8d43634ba24ea4f9f993",
+    "semantic_hash": "67f9d600bb1c8d43634ba24ea4f9f993"
+  },
+  ".github/workflows/tests.yml": {
+    "mtime": 1793273301.3025882,
+    "seen": 1797102772.049373,
+    "ast_hash": "3ded089316e6bd6408de8c3529b9c3a4",
+    "semantic_hash": "3ded089316e6bd6408de8c3529b9c3a4"
+  },
+  "app.py": {
+    "mtime": 1797048727.0997846,
+    "seen": 1797102772.049375,
+    "ast_hash": "eeffb1182af298989267e5297b471e2d",
+    "semantic_hash": "eeffb1182af298989267e5297b471e2d"
+  },
+  "archive/assets/drag_and_drop.js": {
+    "mtime": 1789886599.5168612,
+    "seen": 1797102772.049376,
+    "ast_hash": "",
+    "semantic_hash": ""
+  },
+  "archive/best_fit_11.py": {
+    "mtime": 1789886599.5172834,
+    "seen": 1797102772.049377,
+    "ast_hash": "",
+    "semantic_hash": ""
+  },
+  "archive/best_xi_calculator.py": {
+    "mtime": 1789886599.517535,
+    "seen": 1797102772.049377,
+    "ast_hash": "",
+    "semantic_hash": ""
+  },
+  "archive/config/formation_config.py": {
+    "mtime": 1789886599.5179496,
+    "seen": 1797102772.0493782,
+    "ast_hash": "",
+    "semantic_hash": ""
+  },
+  "archive/config/formation_mapping_config.py": {
+    "mtime": 1789886599.5185132,
+    "seen": 1797102772.049379,
+    "ast_hash": "",
+    "semantic_hash": ""
+  },
+  "archive/config/position_config.py": {
+    "mtime": 1789886599.5187967,
+    "seen": 1797102772.04938,
+    "ast_hash": "",
+    "semantic_hash": ""
+  },
+  "archive/config/role_weight_config.py": {
+    "mtime": 1789886599.5190656,
+    "seen": 1797102772.04938,
+    "ast_hash": "",
+    "semantic_hash": ""
+  },
+  "archive/pages/formation_page.py": {
+    "mtime": 1789886599.5196023,
+    "seen": 1797102772.049381,
+    "ast_hash": "",
+    "semantic_hash": ""
+  },
+  "archive/pages/player_selection_page.py": {
+    "mtime": 1789886599.5200293,
+    "seen": 1797102772.049382,
+    "ast_hash": "",
+    "semantic_hash": ""
+  },
+  "archive/pages/squad_page.py": {
+    "mtime": 1789886599.5205598,
+    "seen": 1797102772.049383,
+    "ast_hash": "",
+    "semantic_hash": ""
+  },
+  "archive/position_score_calculator.py": {
+    "mtime": 1789886599.520807,
+    "seen": 1797102772.049383,
+    "ast_hash": "",
+    "semantic_hash": ""
+  },
+  "archive/utils.py": {
+    "mtime": 1789886599.5210268,
+    "seen": 1797102772.0493839,
+    "ast_hash": "",
+    "semantic_hash": ""
+  },
+  "archive/wonderkid_finder.py": {
+    "mtime": 1789886599.5213993,
+    "seen": 1797102772.049385,
+    "ast_hash": "",
+    "semantic_hash": ""
+  },
+  "assets/career_stage_drag.js": {
+    "mtime": 1794320957.6469777,
+    "seen": 1797102772.049386,
+    "ast_hash": "38fcc6d8643488951a797c6eca5ff6d7",
+    "semantic_hash": "38fcc6d8643488951a797c6eca5ff6d7"
+  },
+  "assets/depth_chart_drag.js": {
+    "mtime": 1789886599.5217855,
+    "seen": 1797102772.049386,
+    "ast_hash": "8140521981a2b8164a9a0397c73f210d",
+    "semantic_hash": "8140521981a2b8164a9a0397c73f210d"
+  },
+  "assets/stats_detail_level_drag.js": {
+    "mtime": 1789886599.5221043,
+    "seen": 1797102772.049387,
+    "ast_hash": "882f2bfdf322b037ef23fb6d9f4b8713",
+    "semantic_hash": "882f2bfdf322b037ef23fb6d9f4b8713"
+  },
+  "assets/styles.css": {
+    "mtime": 1796946630.7482338,
+    "seen": 1797102772.049388,
+    "ast_hash": "4e0a41ec05ab59bd635e9aeafd34e6c9",
+    "semantic_hash": "4e0a41ec05ab59bd635e9aeafd34e6c9"
+  },
+  "assets/table_header_sort.js": {
+    "mtime": 1789886599.5235076,
+    "seen": 1797102772.0493891,
+    "ast_hash": "56eb6997e21e85b543c603416db34097",
+    "semantic_hash": "56eb6997e21e85b543c603416db34097"
+  },
+  "components/__init__.py": {
+    "mtime": 1789886599.52386,
+    "seen": 1797102772.0493891,
+    "ast_hash": "9bba7fa886021b16b8b543c4e914c644",
+    "semantic_hash": "9bba7fa886021b16b8b543c4e914c644"
+  },
+  "components/active_career.py": {
+    "mtime": 1795836981.1791086,
+    "seen": 1797102772.04939,
+    "ast_hash": "e3a5fdf56c707695aa9695f96aba6637",
+    "semantic_hash": "e3a5fdf56c707695aa9695f96aba6637"
+  },
+  "components/attr_columns.py": {
+    "mtime": 1789886599.524222,
+    "seen": 1797102772.049391,
+    "ast_hash": "7535d7cac01be0e78b522055914116a6",
+    "semantic_hash": "7535d7cac01be0e78b522055914116a6"
+  },
+  "components/field_scope_editor.py": {
+    "mtime": 1789886599.5246398,
+    "seen": 1797102772.0493922,
+    "ast_hash": "d1776560f8d40b00c264a096e3e17f99",
+    "semantic_hash": "d1776560f8d40b00c264a096e3e17f99"
+  },
+  "components/multi_year_ui.py": {
+    "mtime": 1790676549.4064713,
+    "seen": 1797102772.0493922,
+    "ast_hash": "fc00206c2c2f01ac9177c685b1f7fb4a",
+    "semantic_hash": "fc00206c2c2f01ac9177c685b1f7fb4a"
+  },
+  "components/pack_picker.py": {
+    "mtime": 1789886599.5249898,
+    "seen": 1797102772.049393,
+    "ast_hash": "6abf06aa2ea4845944712426af0fd90f",
+    "semantic_hash": "6abf06aa2ea4845944712426af0fd90f"
+  },
+  "components/player_detail.py": {
+    "mtime": 1794242996.8183496,
+    "seen": 1797102772.049394,
+    "ast_hash": "3993ea19dd96c5fd5e5925b01ca15e63",
+    "semantic_hash": "3993ea19dd96c5fd5e5925b01ca15e63"
+  },
+  "components/player_filters.py": {
+    "mtime": 1790676675.054332,
+    "seen": 1797102772.049394,
+    "ast_hash": "13fefd2134e14e9eeca24ec89e8a9ee5",
+    "semantic_hash": "13fefd2134e14e9eeca24ec89e8a9ee5"
+  },
+  "components/player_modal.py": {
+    "mtime": 1794242996.1063263,
+    "seen": 1797102772.0493948,
+    "ast_hash": "80627c52fd014faa939666b7d0472a89",
+    "semantic_hash": "80627c52fd014faa939666b7d0472a89"
+  },
+  "components/player_table.py": {
+    "mtime": 1794243051.0506709,
+    "seen": 1797102772.049396,
+    "ast_hash": "64f03eb8b2cb16d85978040c643dc538",
+    "semantic_hash": "64f03eb8b2cb16d85978040c643dc538"
+  },
+  "components/profile_save.py": {
+    "mtime": 1795572325.0980644,
+    "seen": 1797102772.049396,
+    "ast_hash": "3136ea0a34deb842c51f76ca38fb4943",
+    "semantic_hash": "3136ea0a34deb842c51f76ca38fb4943"
+  },
+  "components/scouting_shell.py": {
+    "mtime": 1791086361.2377198,
+    "seen": 1797102772.049397,
+    "ast_hash": "5301d10b2bbe00ab289ae27efa972e56",
+    "semantic_hash": "5301d10b2bbe00ab289ae27efa972e56"
+  },
+  "components/stats_compare.py": {
+    "mtime": 1790677272.8819814,
+    "seen": 1797102772.049398,
+    "ast_hash": "6ee841a0bdbfc879cb178ff908c4aa15",
+    "semantic_hash": "6ee841a0bdbfc879cb178ff908c4aa15"
+  },
+  "components/stats_player_pane.py": {
+    "mtime": 1789886599.5278313,
+    "seen": 1797102772.0493991,
+    "ast_hash": "dc9d8a940703ab36575573e44f9fb23f",
+    "semantic_hash": "dc9d8a940703ab36575573e44f9fb23f"
+  },
+  "config/__init__.py": {
+    "mtime": 1789886599.5282679,
+    "seen": 1797102772.0493991,
+    "ast_hash": "0795544354d2d1bc868f277ca7c225a4",
+    "semantic_hash": "0795544354d2d1bc868f277ca7c225a4"
+  },
+  "config/export_formats/Player_Search_Stats.json": {
+    "mtime": 1789886599.5288882,
+    "seen": 1797102772.0494,
+    "ast_hash": "31f32abf8a8d50d815a7d813438e839b",
+    "semantic_hash": "31f32abf8a8d50d815a7d813438e839b"
+  },
+  "config/export_formats/fm26_moneyball_combined_columns.json": {
+    "mtime": 1789886599.5294771,
+    "seen": 1797102772.049401,
+    "ast_hash": "f5dcef7be661b843f0363daaa2ac71b1",
+    "semantic_hash": "f5dcef7be661b843f0363daaa2ac71b1"
+  },
+  "config/export_formats/fm26_stats_columns.json": {
+    "mtime": 1789886599.5300617,
+    "seen": 1797102772.049401,
+    "ast_hash": "e3466982b87e0fdf2f9b1f444671a12d",
+    "semantic_hash": "e3466982b87e0fdf2f9b1f444671a12d"
+  },
+  "config/fm26_role_weight_config.py": {
+    "mtime": 1789886599.53034,
+    "seen": 1797102772.049402,
+    "ast_hash": "72a86c920d209d27c7178d742c459145",
+    "semantic_hash": "72a86c920d209d27c7178d742c459145"
+  },
+  "config/formations/active.json": {
+    "mtime": 1796615765.3038895,
+    "seen": 1797102772.049403,
+    "ast_hash": "f95f5977413e0404c6f73cddaa592ee4",
+    "semantic_hash": "f95f5977413e0404c6f73cddaa592ee4"
+  },
+  "config/formations/packs/3-4-2-1-purity-copy.json": {
+    "mtime": 1796615765.3036835,
+    "seen": 1797102772.049403,
+    "ast_hash": "493c225331f9f809938ad13ed92ff61b",
+    "semantic_hash": "493c225331f9f809938ad13ed92ff61b"
+  },
+  "config/formations/packs/3-4-2-1-purity.json": {
+    "mtime": 1795280088.0052938,
+    "seen": 1797102772.049404,
+    "ast_hash": "b30d105433cc67d705c5c4aa09147eaf",
+    "semantic_hash": "b30d105433cc67d705c5c4aa09147eaf"
+  },
+  "config/formations/packs/5-1-4-0-dracula.json": {
+    "mtime": 1789886599.5320075,
+    "seen": 1797102772.0494049,
+    "ast_hash": "5fe94bd52c08616e3009829de234286a",
+    "semantic_hash": "5fe94bd52c08616e3009829de234286a"
+  },
+  "config/formations/packs/5-2-3-0-park-the-bus.json": {
+    "mtime": 1789886640.5019152,
+    "seen": 1797102772.049406,
+    "ast_hash": "ed210a31f7536ee034bee69f5da212f4",
+    "semantic_hash": "ed210a31f7536ee034bee69f5da212f4"
+  },
+  "config/paths.py": {
+    "mtime": 1794249574.710752,
+    "seen": 1797102772.049406,
+    "ast_hash": "e329e3e373ec67ffb0b192a8f8515838",
+    "semantic_hash": "e329e3e373ec67ffb0b192a8f8515838"
+  },
+  "config/personality_ranges.json": {
+    "mtime": 1789886599.5326834,
+    "seen": 1797102772.049407,
+    "ast_hash": "ab6dff66d58cb84a6eacdbd3d2c577c6",
+    "semantic_hash": "ab6dff66d58cb84a6eacdbd3d2c577c6"
+  },
+  "config/personality_tiers.json": {
+    "mtime": 1789886599.5329897,
+    "seen": 1797102772.049408,
+    "ast_hash": "9c67947a5359c7f5e01ea5bef6b03f9a",
+    "semantic_hash": "9c67947a5359c7f5e01ea5bef6b03f9a"
+  },
+  "config/player_archetypes.archive.json": {
+    "mtime": 1789886599.5332172,
+    "seen": 1797102772.049408,
+    "ast_hash": "39c38a36e3789a50c83006bb96153261",
+    "semantic_hash": "39c38a36e3789a50c83006bb96153261"
+  },
+  "config/player_archetypes.json": {
+    "mtime": 1790183440.3341503,
+    "seen": 1797102772.049409,
+    "ast_hash": "0fdb6e5458a56b5261533c8e56f9c020",
+    "semantic_hash": "0fdb6e5458a56b5261533c8e56f9c020"
+  },
+  "config/role_weights/__init__.py": {
+    "mtime": 1789886599.5339453,
+    "seen": 1797102772.04941,
+    "ast_hash": "5522c5da38f2931224cce78645f8970f",
+    "semantic_hash": "5522c5da38f2931224cce78645f8970f"
+  },
+  "config/role_weights/active.json": {
+    "mtime": 1796946643.343384,
+    "seen": 1797102772.04941,
+    "ast_hash": "419de785242682ef6061391c608f3ea4",
+    "semantic_hash": "419de785242682ef6061391c608f3ea4"
+  },
+  "config/role_weights/fm26_role_weight_config.py": {
+    "mtime": 1789886599.5346704,
+    "seen": 1797102772.049411,
+    "ast_hash": "bdb06f448d2b44fbd3e699b7704f5ae7",
+    "semantic_hash": "bdb06f448d2b44fbd3e699b7704f5ae7"
+  },
+  "config/role_weights/packs/si-important-attributes.json": {
+    "mtime": 1789886599.5354118,
+    "seen": 1797102772.049411,
+    "ast_hash": "a13e6a0a3f4d2d699694b35c3599f66b",
+    "semantic_hash": "a13e6a0a3f4d2d699694b35c3599f66b"
+  },
+  "config/role_weights/packs/squirrel-weights.json": {
+    "mtime": 1789886599.5362537,
+    "seen": 1797102772.049412,
+    "ast_hash": "afbde25dbdb33e44c1b49d7e77eda75c",
+    "semantic_hash": "afbde25dbdb33e44c1b49d7e77eda75c"
+  },
+  "config/settings/active.json": {
+    "mtime": 1789968351.257245,
+    "seen": 1797102772.0494132,
+    "ast_hash": "10bb574606b4c982c87e4e84238dd3b3",
+    "semantic_hash": "10bb574606b4c982c87e4e84238dd3b3"
+  },
+  "config/settings/default-overrides.json": {
+    "mtime": 1796946697.6654708,
+    "seen": 1797102772.049414,
+    "ast_hash": "423c2820c64ce64665342f19a2d8f385",
+    "semantic_hash": "423c2820c64ce64665342f19a2d8f385"
+  },
+  "config/settings/stats_thresholds/active.json": {
+    "mtime": 1790263839.1026523,
+    "seen": 1797102772.049414,
+    "ast_hash": "cfcfa67ed831a7515334e352d823fdbf",
+    "semantic_hash": "cfcfa67ed831a7515334e352d823fdbf"
+  },
+  "config/settings/stats_thresholds/packs/fm-stag-percentiles.json": {
+    "mtime": 1789886599.537783,
+    "seen": 1797102772.0494149,
+    "ast_hash": "ad6c1123ad42de00b54e04def6972fa1",
+    "semantic_hash": "ad6c1123ad42de00b54e04def6972fa1"
+  },
+  "config/staff_weights.json": {
+    "mtime": 1793996512.5796933,
+    "seen": 1797102772.0494158,
+    "ast_hash": "1afdc8621edeedc79165beb06caab872",
+    "semantic_hash": "1afdc8621edeedc79165beb06caab872"
+  },
+  "config/stats_availability.json": {
+    "mtime": 1789886599.5379877,
+    "seen": 1797102772.0494158,
+    "ast_hash": "668b123ccfd206552680aaf4659b986e",
+    "semantic_hash": "668b123ccfd206552680aaf4659b986e"
+  },
+  "config/stats_benchmarks.json": {
+    "mtime": 1789886599.538229,
+    "seen": 1797102772.049417,
+    "ast_hash": "ef4b942d78b001bf3bacb838109c9c83",
+    "semantic_hash": "ef4b942d78b001bf3bacb838109c9c83"
+  },
+  "config/stats_detail_levels.json": {
+    "mtime": 1789886599.5384767,
+    "seen": 1797102772.049417,
+    "ast_hash": "52fb80e850e248421f5b6613676f202b",
+    "semantic_hash": "52fb80e850e248421f5b6613676f202b"
+  },
+  "coverage.json": {
+    "mtime": 1793632699.193697,
+    "seen": 1797102772.049418,
+    "ast_hash": "72fcaf8afe50bed711d9cb976ef42f26",
+    "semantic_hash": "72fcaf8afe50bed711d9cb976ef42f26"
+  },
+  "docs/column-usage.json": {
+    "mtime": 1789886599.5421352,
+    "seen": 1797102772.049419,
+    "ast_hash": "69170b56e1435d91a2717c4eb2c257e5",
+    "semantic_hash": "69170b56e1435d91a2717c4eb2c257e5"
+  },
+  "pages/careers_page.py": {
+    "mtime": 1795837114.601111,
+    "seen": 1797102772.04942,
+    "ast_hash": "f67f54c2857f9dfa836484054e826d74",
+    "semantic_hash": "f67f54c2857f9dfa836484054e826d74"
+  },
+  "pages/formations_page.py": {
+    "mtime": 1789886599.5430617,
+    "seen": 1797102772.04942,
+    "ast_hash": "7bdff60df8f7b24991f457e83de37bdc",
+    "semantic_hash": "7bdff60df8f7b24991f457e83de37bdc"
+  },
+  "pages/formulas_page.py": {
+    "mtime": 1791336199.1780808,
+    "seen": 1797102772.049421,
+    "ast_hash": "98597724aa036abeb771b8df8b2deb73",
+    "semantic_hash": "98597724aa036abeb771b8df8b2deb73"
+  },
+  "pages/profiles_page.py": {
+    "mtime": 1796270724.038515,
+    "seen": 1797102772.049422,
+    "ast_hash": "696681005f2d362b14b3d1601ae6b9c9",
+    "semantic_hash": "696681005f2d362b14b3d1601ae6b9c9"
+  },
+  "pages/role_config_page.py": {
+    "mtime": 1789886599.54493,
+    "seen": 1797102772.049422,
+    "ast_hash": "27a33741b4ca19d79c2a08380376456d",
+    "semantic_hash": "27a33741b4ca19d79c2a08380376456d"
+  },
+  "pages/role_scores_page.py": {
+    "mtime": 1794244924.074331,
+    "seen": 1797102772.0494232,
+    "ast_hash": "40a9bfc402dec9fd783db140efcb62f9",
+    "semantic_hash": "40a9bfc402dec9fd783db140efcb62f9"
+  },
+  "pages/save_export_page.py": {
+    "mtime": 1795924325.767793,
+    "seen": 1797102772.049424,
+    "ast_hash": "ae498bb38d23f1c5cee8c54b722fdd81",
+    "semantic_hash": "ae498bb38d23f1c5cee8c54b722fdd81"
+  },
+  "pages/schedule_roster_page.py": {
+    "mtime": 1797048758.3078322,
+    "seen": 1797102772.049424,
+    "ast_hash": "6a2b2e6f977dde28189a534349bc716a",
+    "semantic_hash": "6a2b2e6f977dde28189a534349bc716a"
+  },
+  "pages/settings_page.py": {
+    "mtime": 1791067064.6252978,
+    "seen": 1797102772.049425,
+    "ast_hash": "d1314cee879f89b6687d978479b657c7",
+    "semantic_hash": "d1314cee879f89b6687d978479b657c7"
+  },
+  "pages/squad_finance_page.py": {
+    "mtime": 1789970798.2411928,
+    "seen": 1797102772.0494258,
+    "ast_hash": "215ea8aaf8d5315f6e9c5303f8c2035a",
+    "semantic_hash": "215ea8aaf8d5315f6e9c5303f8c2035a"
+  },
+  "pages/staff_scores_page.py": {
+    "mtime": 1795843038.903408,
+    "seen": 1797102772.049427,
+    "ast_hash": "c40680f7cfb937aacc8cee2e03a36b9f",
+    "semantic_hash": "c40680f7cfb937aacc8cee2e03a36b9f"
+  },
+  "pages/stats_page.py": {
+    "mtime": 1794243037.1746025,
+    "seen": 1797102772.049427,
+    "ast_hash": "4d686fb46b86519d107b2eba1e4ba6da",
+    "semantic_hash": "4d686fb46b86519d107b2eba1e4ba6da"
+  },
+  "pages/uploads_page.py": {
+    "mtime": 1795843020.0947604,
+    "seen": 1797102772.049428,
+    "ast_hash": "f1de6c41db868f156a6b3fc89b8e3971",
+    "semantic_hash": "f1de6c41db868f156a6b3fc89b8e3971"
+  },
+  "pyproject.toml": {
+    "mtime": 1793329366.0023046,
+    "seen": 1797102772.049428,
+    "ast_hash": "580d2ca5d45566412c9fb9fd87ea1f48",
+    "semantic_hash": "580d2ca5d45566412c9fb9fd87ea1f48"
+  },
+  "scoring/__init__.py": {
+    "mtime": 1789886599.549047,
+    "seen": 1797102772.049429,
+    "ast_hash": "d507ea1c0a1ed2132339b68a1c5188b2",
+    "semantic_hash": "d507ea1c0a1ed2132339b68a1c5188b2"
+  },
+  "scoring/comparison.py": {
+    "mtime": 1789886599.5495198,
+    "seen": 1797102772.0494301,
+    "ast_hash": "c4db9891713773d03e3e26cb561492a9",
+    "semantic_hash": "c4db9891713773d03e3e26cb561492a9"
+  },
+  "scoring/division_tiers.py": {
+    "mtime": 1790302186.0318696,
+    "seen": 1797102772.049431,
+    "ast_hash": "ec7d831d54ba17c162a4a088e5230073",
+    "semantic_hash": "ec7d831d54ba17c162a4a088e5230073"
+  },
+  "scoring/export_sources.py": {
+    "mtime": 1790301483.2102222,
+    "seen": 1797102772.049431,
+    "ast_hash": "33b572ea8310e7e5a9caa8550162f2cc",
+    "semantic_hash": "33b572ea8310e7e5a9caa8550162f2cc"
+  },
+  "scoring/multi_year.py": {
+    "mtime": 1794243070.0464349,
+    "seen": 1797102772.049432,
+    "ast_hash": "bc64978d745b8e6ee89fa9a7034b1629",
+    "semantic_hash": "bc64978d745b8e6ee89fa9a7034b1629"
+  },
+  "scoring/personality_ranges.py": {
+    "mtime": 1789886599.5503902,
+    "seen": 1797102772.049433,
+    "ast_hash": "3b8d46cb0e677df30675d79d6f01c263",
+    "semantic_hash": "3b8d46cb0e677df30675d79d6f01c263"
+  },
+  "scoring/personality_tiers.py": {
+    "mtime": 1789886599.5506818,
+    "seen": 1797102772.049433,
+    "ast_hash": "4804be4ef4e3b22e038875ed07c8b615",
+    "semantic_hash": "4804be4ef4e3b22e038875ed07c8b615"
+  },
+  "scoring/phases.py": {
+    "mtime": 1789886599.5511587,
+    "seen": 1797102772.049435,
+    "ast_hash": "e2cbd285878cda1e215e1285d5ca5af8",
+    "semantic_hash": "e2cbd285878cda1e215e1285d5ca5af8"
+  },
+  "scoring/player_archetypes.py": {
+    "mtime": 1790676609.2538347,
+    "seen": 1797102772.049435,
+    "ast_hash": "883ac9d1bb3db8f957ce3d370c17e15a",
+    "semantic_hash": "883ac9d1bb3db8f957ce3d370c17e15a"
+  },
+  "scoring/role_scorer.py": {
+    "mtime": 1794243059.7012393,
+    "seen": 1797102772.0494359,
+    "ast_hash": "92772eb773ebbb7ffd28411be7d9a75d",
+    "semantic_hash": "92772eb773ebbb7ffd28411be7d9a75d"
+  },
+  "scoring/squad_finance.py": {
+    "mtime": 1790305908.6074853,
+    "seen": 1797102772.049437,
+    "ast_hash": "a5b6a1fc0f2bd03ce763fc12f0d6bbdf",
+    "semantic_hash": "a5b6a1fc0f2bd03ce763fc12f0d6bbdf"
+  },
+  "scoring/staff_export.py": {
+    "mtime": 1795924985.010096,
+    "seen": 1797102772.049438,
+    "ast_hash": "2b0f321cc0c6f2ea0ddb0ed6cd4bb987",
+    "semantic_hash": "2b0f321cc0c6f2ea0ddb0ed6cd4bb987"
+  },
+  "scoring/staff_scorer.py": {
+    "mtime": 1795842669.0985138,
+    "seen": 1797102772.049438,
+    "ast_hash": "d20e6356949f8abe40f26584fe221d9e",
+    "semantic_hash": "d20e6356949f8abe40f26584fe221d9e"
+  },
+  "scoring/stats_availability.py": {
+    "mtime": 1789886599.5525732,
+    "seen": 1797102772.049439,
+    "ast_hash": "73caf76a6c2d1663f818462846ba0ac3",
+    "semantic_hash": "73caf76a6c2d1663f818462846ba0ac3"
+  },
+  "scoring/stats_detail_transform.py": {
+    "mtime": 1789886599.5528545,
+    "seen": 1797102772.04944,
+    "ast_hash": "33574b9fd6786248640da383fc2ee51c",
+    "semantic_hash": "33574b9fd6786248640da383fc2ee51c"
+  },
+  "scoring/stats_scorer.py": {
+    "mtime": 1794243069.3487275,
+    "seen": 1797102772.04944,
+    "ast_hash": "04007556f041c7a743c34b4dd93ca5ae",
+    "semantic_hash": "04007556f041c7a743c34b4dd93ca5ae"
+  },
+  "scoring/utils.py": {
+    "mtime": 1789886599.5537262,
+    "seen": 1797102772.049441,
+    "ast_hash": "e9ddf7f834080434c4756c95d7d1ebe8",
+    "semantic_hash": "e9ddf7f834080434c4756c95d7d1ebe8"
+  },
+  "scripts/audit_column_usage.py": {
+    "mtime": 1791336196.7459607,
+    "seen": 1797102772.049442,
+    "ast_hash": "bc63a79abb4bede5693728135676603c",
+    "semantic_hash": "bc63a79abb4bede5693728135676603c"
+  },
+  "scripts/fit_stats_detail_levels.py": {
+    "mtime": 1789886599.5542989,
+    "seen": 1797102772.049442,
+    "ast_hash": "a5cb65c7ddfe55e5dd5a160d0eeef16f",
+    "semantic_hash": "a5cb65c7ddfe55e5dd5a160d0eeef16f"
+  },
+  "scripts/generate_romania_tier_reports.py": {
+    "mtime": 1792012650.7173188,
+    "seen": 1797102772.049443,
+    "ast_hash": "3857d360165bc41dda1c321f15695d43",
+    "semantic_hash": "3857d360165bc41dda1c321f15695d43"
+  },
+  "scripts/load_fmsave_frames.py": {
+    "mtime": 1794246139.2297666,
+    "seen": 1797102772.0494442,
+    "ast_hash": "b73c64b6e5c625b034eec240c2e5c410",
+    "semantic_hash": "b73c64b6e5c625b034eec240c2e5c410"
+  },
+  "scripts/run_coverage.py": {
+    "mtime": 1793329366.476759,
+    "seen": 1797102772.0494452,
+    "ast_hash": "c8e085b38d40e241de45eeec9f19a9f1",
+    "semantic_hash": "c8e085b38d40e241de45eeec9f19a9f1"
+  },
+  "scripts/run_romania_tier_pipeline.py": {
+    "mtime": 1792012641.6131897,
+    "seen": 1797102772.0494452,
+    "ast_hash": "1dcaea55d6ef8514dfe40cf9480462cb",
+    "semantic_hash": "1dcaea55d6ef8514dfe40cf9480462cb"
+  },
+  "services/__init__.py": {
+    "mtime": 1789886599.5545576,
+    "seen": 1797102772.0494459,
+    "ast_hash": "8a4e94be9603e47b7473f33b29ce6f38",
+    "semantic_hash": "8a4e94be9603e47b7473f33b29ce6f38"
+  },
+  "services/career_import.py": {
+    "mtime": 1795467008.7354462,
+    "seen": 1797102772.0494468,
+    "ast_hash": "14a148d2ebb894e117da00b35f771805",
+    "semantic_hash": "14a148d2ebb894e117da00b35f771805"
+  },
+  "services/careers.py": {
+    "mtime": 1795836987.9293098,
+    "seen": 1797102772.0494468,
+    "ast_hash": "1295a77c63848ec6db165e0f719be234",
+    "semantic_hash": "1295a77c63848ec6db165e0f719be234"
+  },
+  "services/compute_progress.py": {
+    "mtime": 1794510306.6130676,
+    "seen": 1797102772.049448,
+    "ast_hash": "fb36320437d057a52535ec2778ecbe59",
+    "semantic_hash": "fb36320437d057a52535ec2778ecbe59"
+  },
+  "services/division_catalog.py": {
+    "mtime": 1789886599.554898,
+    "seen": 1797102772.049449,
+    "ast_hash": "1081931c30b305e6df770491add427aa",
+    "semantic_hash": "1081931c30b305e6df770491add427aa"
+  },
+  "services/export_library.py": {
+    "mtime": 1795843076.292792,
+    "seen": 1797102772.049449,
+    "ast_hash": "bfdd6309666e9d7cdd492750faaebfd2",
+    "semantic_hash": "bfdd6309666e9d7cdd492750faaebfd2"
+  },
+  "services/fmsave_export.py": {
+    "mtime": 1796270724.0395117,
+    "seen": 1797102772.04945,
+    "ast_hash": "9f221cc620ec59a39cd648240d0a4c2d",
+    "semantic_hash": "9f221cc620ec59a39cd648240d0a4c2d"
+  },
+  "services/formations.py": {
+    "mtime": 1789886599.5553882,
+    "seen": 1797102772.049451,
+    "ast_hash": "3bc4caf950209e33b89c5937372fbc6f",
+    "semantic_hash": "3bc4caf950209e33b89c5937372fbc6f"
+  },
+  "services/nation_flags.py": {
+    "mtime": 1794167129.4026265,
+    "seen": 1797102772.049451,
+    "ast_hash": "e05430dbc4fe728beba5996ef8cf961b",
+    "semantic_hash": "e05430dbc4fe728beba5996ef8cf961b"
+  },
+  "services/player_profiles.py": {
+    "mtime": 1795837143.2409694,
+    "seen": 1797102772.049452,
+    "ast_hash": "7f033bb03419b2981f35830a755d6c23",
+    "semantic_hash": "7f033bb03419b2981f35830a755d6c23"
+  },
+  "services/role_config.py": {
+    "mtime": 1790263872.2995477,
+    "seen": 1797102772.049453,
+    "ast_hash": "1ecb7f39b1f5b0f3a073cb6916448657",
+    "semantic_hash": "1ecb7f39b1f5b0f3a073cb6916448657"
+  },
+  "services/role_scores_view_cache.py": {
+    "mtime": 1795280711.416704,
+    "seen": 1797102772.049453,
+    "ast_hash": "f8b1b137e226aa36b5f4f3d069c2b7bf",
+    "semantic_hash": "f8b1b137e226aa36b5f4f3d069c2b7bf"
+  },
+  "services/schedule_roster.py": {
+    "mtime": 1797047741.3909478,
+    "seen": 1797102772.049454,
+    "ast_hash": "2274f8d6069e892f01a59ee5637000e7",
+    "semantic_hash": "2274f8d6069e892f01a59ee5637000e7"
+  },
+  "services/stats_threshold_packs.py": {
+    "mtime": 1790263931.32424,
+    "seen": 1797102772.0494552,
+    "ast_hash": "b24af964adfb9dfad4043ca8abf299d7",
+    "semantic_hash": "b24af964adfb9dfad4043ca8abf299d7"
+  },
+  "services/ui_settings.py": {
+    "mtime": 1794245243.498291,
+    "seen": 1797102772.0494561,
+    "ast_hash": "d7d6a907e91dd3332c2fea8ad7730313",
+    "semantic_hash": "d7d6a907e91dd3332c2fea8ad7730313"
+  },
+  "services/unknown_divisions.py": {
+    "mtime": 1790302177.9071014,
+    "seen": 1797102772.0494561,
+    "ast_hash": "71659d497c6af0140d194f794784f2a0",
+    "semantic_hash": "71659d497c6af0140d194f794784f2a0"
+  },
+  "services/upload_cache.py": {
+    "mtime": 1794234483.2654655,
+    "seen": 1797102772.0494568,
+    "ast_hash": "74835f6f856cf8244b4b93ba5151aea0",
+    "semantic_hash": "74835f6f856cf8244b4b93ba5151aea0"
+  },
+  "tests/test_careers.py": {
+    "mtime": 1795837126.6263328,
+    "seen": 1797102772.049458,
+    "ast_hash": "f2042a2ecdd053c0ec1eb4eec0b270b8",
+    "semantic_hash": "f2042a2ecdd053c0ec1eb4eec0b270b8"
+  },
+  "tests/test_comparison.py": {
+    "mtime": 1793632691.3893209,
+    "seen": 1797102772.049458,
+    "ast_hash": "16748750862fdb7a7ba5f23ef83b3910",
+    "semantic_hash": "16748750862fdb7a7ba5f23ef83b3910"
+  },
+  "tests/test_compute_progress.py": {
+    "mtime": 1794510311.7721791,
+    "seen": 1797102772.049459,
+    "ast_hash": "3e529610e6ded62f054fdc14b59f7656",
+    "semantic_hash": "3e529610e6ded62f054fdc14b59f7656"
+  },
+  "tests/test_coverage_report.py": {
+    "mtime": 1793329367.8003023,
+    "seen": 1797102772.04946,
+    "ast_hash": "a406c4701cc76d850ad2672ea1a3f353",
+    "semantic_hash": "a406c4701cc76d850ad2672ea1a3f353"
+  },
+  "tests/test_export_delete.py": {
+    "mtime": 1792780808.0244648,
+    "seen": 1797102772.04946,
+    "ast_hash": "423915fb0b4a83e8bf3912ff36c134e4",
+    "semantic_hash": "423915fb0b4a83e8bf3912ff36c134e4"
+  },
+  "tests/test_export_player_count.py": {
+    "mtime": 1792704961.994678,
+    "seen": 1797102772.049461,
+    "ast_hash": "b87f3649eeb9ed1a5f279a486218a6be",
+    "semantic_hash": "b87f3649eeb9ed1a5f279a486218a6be"
+  },
+  "tests/test_export_sources.py": {
+    "mtime": 1793632670.5446768,
+    "seen": 1797102772.049462,
+    "ast_hash": "460ae3e3bd5c6706c7371d6414133e64",
+    "semantic_hash": "460ae3e3bd5c6706c7371d6414133e64"
+  },
+  "tests/test_fmsave_export_opts.py": {
+    "mtime": 1794248130.1565022,
+    "seen": 1797102772.049462,
+    "ast_hash": "d93ccabb6c7b9a915b1a879dc77c2d9c",
+    "semantic_hash": "d93ccabb6c7b9a915b1a879dc77c2d9c"
+  },
+  "tests/test_fmsave_filters.py": {
+    "mtime": 1794163759.9163299,
+    "seen": 1797102772.049463,
+    "ast_hash": "71eea055e7ce4ef7de0ca9da5c477454",
+    "semantic_hash": "71eea055e7ce4ef7de0ca9da5c477454"
+  },
+  "tests/test_fmsave_identity.py": {
+    "mtime": 1794247742.5648654,
+    "seen": 1797102772.049464,
+    "ast_hash": "50731d875a00c0738072a0600f691947",
+    "semantic_hash": "50731d875a00c0738072a0600f691947"
+  },
+  "tests/test_fmsave_injuries.py": {
+    "mtime": 1794248736.55217,
+    "seen": 1797102772.0494652,
+    "ast_hash": "6f1fd0e6b1495f037cc90a239d87b0a3",
+    "semantic_hash": "6f1fd0e6b1495f037cc90a239d87b0a3"
+  },
+  "tests/test_fmsave_limited_tracking.py": {
+    "mtime": 1794196860.1173732,
+    "seen": 1797102772.0494652,
+    "ast_hash": "28c8a67d915f8a9b72cbadd8010db179",
+    "semantic_hash": "28c8a67d915f8a9b72cbadd8010db179"
+  },
+  "tests/test_fmsave_pick_dialog.py": {
+    "mtime": 1793676957.3681214,
+    "seen": 1797102772.0494661,
+    "ast_hash": "48c7467fca7050164c3f5f2a95c68389",
+    "semantic_hash": "48c7467fca7050164c3f5f2a95c68389"
+  },
+  "tests/test_fmsave_player_load_progress.py": {
+    "mtime": 1791668307.820462,
+    "seen": 1797102772.0494668,
+    "ast_hash": "6a90ba1091f2dfd42be2556681212a14",
+    "semantic_hash": "6a90ba1091f2dfd42be2556681212a14"
+  },
+  "tests/test_fmsave_preload_count.py": {
+    "mtime": 1794234515.1903698,
+    "seen": 1797102772.0494668,
+    "ast_hash": "1de92c3ad04ba76e7801503cd0b1825d",
+    "semantic_hash": "1de92c3ad04ba76e7801503cd0b1825d"
+  },
+  "tests/test_fmsave_season_columns.py": {
+    "mtime": 1792987167.1338656,
+    "seen": 1797102772.0494678,
+    "ast_hash": "ec48af676d3888c3eba1d6676c4aeb99",
+    "semantic_hash": "ec48af676d3888c3eba1d6676c4aeb99"
+  },
+  "tests/test_multi_year.py": {
+    "mtime": 1793548489.0183187,
+    "seen": 1797102772.049469,
+    "ast_hash": "5b66e719fe396921d079ce8a7121824c",
+    "semantic_hash": "5b66e719fe396921d079ce8a7121824c"
+  },
+  "tests/test_nation_flags.py": {
+    "mtime": 1794167155.9181094,
+    "seen": 1797102772.04947,
+    "ast_hash": "d7deae53e61182c707b1def278648717",
+    "semantic_hash": "d7deae53e61182c707b1def278648717"
+  },
+  "tests/test_player_archetypes.py": {
+    "mtime": 1793548470.428844,
+    "seen": 1797102772.04947,
+    "ast_hash": "4bd31d854a4ff21893c374d5b9abddeb",
+    "semantic_hash": "4bd31d854a4ff21893c374d5b9abddeb"
+  },
+  "tests/test_player_profiles.py": {
+    "mtime": 1795572338.0098581,
+    "seen": 1797102772.049471,
+    "ast_hash": "1d49a8f40d61c430badefebeb64c5a27",
+    "semantic_hash": "1d49a8f40d61c430badefebeb64c5a27"
+  },
+  "tests/test_player_stats.py": {
+    "mtime": 1794196880.6970534,
+    "seen": 1797102772.049472,
+    "ast_hash": "ad16093aa2bfb83f6f720367c780001f",
+    "semantic_hash": "ad16093aa2bfb83f6f720367c780001f"
+  },
+  "tests/test_role_scores.py": {
+    "mtime": 1793066901.2282052,
+    "seen": 1797102772.049472,
+    "ast_hash": "c225b17bb71c5e5f2fec42e176acdaf2",
+    "semantic_hash": "c225b17bb71c5e5f2fec42e176acdaf2"
+  },
+  "tests/test_role_scores_view_cache.py": {
+    "mtime": 1795280716.1485858,
+    "seen": 1797102772.049473,
+    "ast_hash": "e2a3c293c812d2700b0b2744956816e1",
+    "semantic_hash": "e2a3c293c812d2700b0b2744956816e1"
+  },
+  "tests/test_schedule_roster.py": {
+    "mtime": 1797047743.0088298,
+    "seen": 1797102772.049474,
+    "ast_hash": "872e47dd007b851a50155e310c3dbf57",
+    "semantic_hash": "872e47dd007b851a50155e310c3dbf57"
+  },
+  "tests/test_squad_finance.py": {
+    "mtime": 1793548488.5830162,
+    "seen": 1797102772.049475,
+    "ast_hash": "c08c7e98fbb55b7e4712d30be819ab97",
+    "semantic_hash": "c08c7e98fbb55b7e4712d30be819ab97"
+  },
+  "tests/test_staff_export.py": {
+    "mtime": 1795930392.3812678,
+    "seen": 1797102772.049475,
+    "ast_hash": "4ca5a3574bfeb456351243f25f7b386c",
+    "semantic_hash": "4ca5a3574bfeb456351243f25f7b386c"
+  },
+  "tests/test_unknown_divisions.py": {
+    "mtime": 1793632686.5883095,
+    "seen": 1797102772.0494761,
+    "ast_hash": "7292ff903f87f9ea68a0f2df09f04613",
+    "semantic_hash": "7292ff903f87f9ea68a0f2df09f04613"
+  },
+  "AGENTS.md": {
+    "mtime": 1795837119.4596786,
+    "seen": 1797102772.049477,
+    "ast_hash": "dff5cbca098cd86ff4ebdcec8719b034",
+    "semantic_hash": "dff5cbca098cd86ff4ebdcec8719b034"
+  },
+  "README.md": {
+    "mtime": 1793329373.3474872,
+    "seen": 1797102772.049477,
+    "ast_hash": "ceab13010548f6a789c61d417cd1c8f6",
+    "semantic_hash": "ceab13010548f6a789c61d417cd1c8f6"
+  },
+  "data/profiles/README.md": {
+    "mtime": 1795837121.5602276,
+    "seen": 1797102772.0494778,
+    "ast_hash": "f2a7123ff2c607373b202b51b1dfa6f4",
+    "semantic_hash": "f2a7123ff2c607373b202b51b1dfa6f4"
+  },
+  "data/uploads/README.md": {
+    "mtime": 1789886599.5391943,
+    "seen": 1797102772.049479,
+    "ast_hash": "c6cbc1df08f0596615a3f56b02b8ae67",
+    "semantic_hash": "c6cbc1df08f0596615a3f56b02b8ae67"
+  },
+  "data/views/README.md": {
+    "mtime": 1789886599.5405836,
+    "seen": 1797102772.049479,
+    "ast_hash": "73f76718e83d5443b3fe0dc22cc9a002",
+    "semantic_hash": "73f76718e83d5443b3fe0dc22cc9a002"
+  },
+  "docs/ARCHITECTURE.md": {
+    "mtime": 1789886599.5416431,
+    "seen": 1797102772.04948,
+    "ast_hash": "06f4e29bd3921fbe3b57d48a70b8ef9f",
+    "semantic_hash": "06f4e29bd3921fbe3b57d48a70b8ef9f"
+  },
+  "docs/column-usage.md": {
+    "mtime": 1789886599.5426946,
+    "seen": 1797102772.049481,
+    "ast_hash": "1cb17f97661d0dd24c1b9084142151f3",
+    "semantic_hash": "1cb17f97661d0dd24c1b9084142151f3"
+  },
+  "requirements-dev.txt": {
+    "mtime": 1793273262.5526612,
+    "seen": 1797102772.0494819,
+    "ast_hash": "644f6d6b115e16905440507a0e5464b5",
+    "semantic_hash": "644f6d6b115e16905440507a0e5464b5"
+  },
+  "requirements.txt": {
+    "mtime": 1795669191.8128123,
+    "seen": 1797102772.0494819,
+    "ast_hash": "d22703be9e57309e8dce5a3cdde94e7f",
+    "semantic_hash": "d22703be9e57309e8dce5a3cdde94e7f"
+  }
+}
