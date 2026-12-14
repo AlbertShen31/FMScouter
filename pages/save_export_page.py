@@ -18,10 +18,10 @@ import services.fmsave_export as fms
 register_page(__name__, path="/save-export", name="Save export")
 
 PAGE_TIP = (
-    "Read FM26 or FM27 .fm save(s) with fmsave (0.14.3+). Players → Moneyball CSV "
+    "Read FM26 or FM27 .fm save(s) with fmsave (0.18.5+). Players → Moneyball CSV "
     "(attributes + OVERALL season stats + contract finance). Staff → Staff scores CSV "
     "(identity + staff attributes). Injury columns stay blank on player exports. "
-    "FM27 field meanings stay unconfirmed in fmsave; Pressures columns are empty on FM27. "
+    "FM27 coverage varies by game build. "
     "Choosing save(s) preloads the first for live filter counts; Generate exports every "
     "selected save with the same scope/filters. CSVs always go to Uploads (precompute "
     "continues in the background for player files); optionally download a CSV (or a zip)."
@@ -131,7 +131,7 @@ def layout(**_kwargs):
             html.H4("Save export", className="mb-2"),
             html.P(
                 "Generate CSV(s) from FM26 or FM27 save(s) for Role scores, Player stats, "
-                "Squad finance, or Staff scores. Requires fmsave 0.14.3+.",
+                "Squad finance, or Staff scores. Requires fmsave 0.18.5+.",
                 className="text-muted mb-3",
             ),
             html.Div(
