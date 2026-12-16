@@ -36,7 +36,6 @@ from components.player_modal import player_modal, register_archetype_group_callb
 from components.stats_compare import (
     compare_title,
     compare_control_state,
-    compare_players_incompatible,
     compare_status_children,
     default_compare_eval_group,
     normalize_compare_eval_group,
@@ -44,7 +43,11 @@ from components.stats_compare import (
     stats_compare_body,
     stats_compare_modal,
 )
-from components.stats_player_pane import _normalize_player_view
+from components.stats_player_pane import (
+    _eval_groups_for_player,
+    _normalize_eval_group,
+    _normalize_player_view,
+)
 from components.player_table import (
     IDENTITY_TEXT_COLS,
     division_tooltip_entry,
@@ -63,7 +66,6 @@ from components.player_table import (
     nation_cell,
     nation_tooltip_entry,
     player_data_table,
-    resolve_division_highlight,
     style_cell,
     style_cell_conditional,
     style_header,
@@ -102,14 +104,9 @@ from scoring.export_sources import (
 )
 from scoring.comparison import delta_html, wrap_cell_with_delta
 from scoring.stats_scorer import (
-    POS_GROUPS,
-    adaptive_bound_options,
-    adaptive_metric_bound_maps,
-    adaptive_metric_p100_map,
     band_metric,
     benchmarks,
     canonical_category,
-    categories_for_group,
     category_average_band,
     category_label,
     default_category_for_group,
@@ -122,7 +119,6 @@ from scoring.stats_scorer import (
     overall_average_band,
     parse_stats_export,
     passes_minutes_filter,
-    percentile_color,
     player_key,
     scoring_stats,
     stats_for_value_mode,
@@ -140,7 +136,6 @@ from scoring.stats_detail_transform import (
     normalize_value_mode,
 )
 import services.ui_settings as us
-import services.stats_threshold_packs as stp
 
 register_page(__name__, path="/stats", name="Player stats")
 
@@ -269,10 +264,6 @@ def _help_icon(tip: str, help_id: str) -> list:
     return help_icon(tip, help_id)
 
 
-def _parsed_players(data) -> list:
-    return parsed_players(data)
-
-
 def _unpack_parsed(data) -> dict | None:
     return unpack_parsed(data)
 
@@ -334,52 +325,6 @@ def _squad_has_shortlist_finance(parsed: dict | None) -> bool:
             if text and text not in ("-", "—"):
                 return True
     return False
-
-
-def _find_stats_player(
-    squad_parsed,
-    scout_parsed,
-    *,
-    name: str = "",
-    club: str = "",
-    unique_id: str = "",
-    key: str = "",
-    preferred_file_id: str = "",
-):
-    """Find a stats player across squad and scouting stores."""
-    from components.player_detail import find_parsed_player
-
-    preferred = str(preferred_file_id or "").strip()
-    key = str(key or "").strip()
-    stores = []
-    for raw in (squad_parsed, scout_parsed):
-        store = _unpack_parsed(raw) or raw
-        if store:
-            stores.append(store)
-    if key:
-        for store in stores:
-            for player in store.get("players") or []:
-                if player_key(player) == key:
-                    if preferred and str(store.get("file_id") or "").strip() != preferred:
-                        continue
-                    return player, store
-        for store in stores:
-            for player in store.get("players") or []:
-                if player_key(player) == key:
-                    return player, store
-        return None, None
-    candidates = []
-    for store in stores:
-        hit = find_parsed_player(store, name, club, unique_id=unique_id)
-        if hit:
-            candidates.append((hit, store))
-    if not candidates:
-        return None, None
-    if preferred:
-        for hit, store in candidates:
-            if str(store.get("file_id") or "").strip() == preferred:
-                return hit, store
-    return candidates[0]
 
 
 DETAIL_LEVEL_ORDER = ("full_detail", "no_detail", "inactive")
@@ -1449,110 +1394,6 @@ def _default_threshold_tree(settings) -> dict:
     return trees.get("no_detail") or settings.get("stats_thresholds") or {}
 
 
-def _player_percentile_map(
-    player,
-    *,
-    group,
-    category,
-    threshold_overrides=None,
-    metric_p100=None,
-    metric_p0=None,
-    banding_ctx=None,
-    value_mode: str = "raw",
-    settings=None,
-    limited_divisions: set[str] | frozenset[str] | list[str] | None = None,
-) -> dict[str, float | None]:
-    """Percentiles for comparison columns keyed by table column id."""
-    mode = normalize_value_mode(value_mode)
-    settings = us.normalize(settings) if settings is not None else {}
-    full_detail = frozenset(
-        (banding_ctx or {}).get("full_detail_divisions")
-        or settings.get("stats_full_detail_divisions")
-        or []
-    )
-    limited = frozenset(
-        (banding_ctx or {}).get("limited_divisions")
-        if banding_ctx is not None
-        else (limited_divisions or [])
-    )
-    export_level = engine_detail_level_for_player(
-        player,
-        full_detail_divisions=full_detail,
-        limited_divisions=limited,
-    )
-    if banding_ctx is not None:
-        threshold_overrides, metric_p0, metric_p100 = us.banding_for_value_mode(
-            banding_ctx, player, mode
-        )
-    elif mode == "adjusted":
-        threshold_overrides, metric_p0, metric_p100 = us.banding_for_value_mode(
-            None, player, mode, settings=settings, limited_divisions=limited
-        )
-    g, cat = _resolve_category(group, category)
-    out: dict[str, float | None] = {}
-    if cat == "all":
-        bg, bc = _band_group_cat(player, group, cat)
-        if bg is None or bc is None:
-            return out
-        use_g = g if _bench_group_for_filter(group) else bg
-        stats = stats_for_value_mode(
-            scoring_stats(player),
-            use_g,
-            export_level=export_level,
-            value_mode=mode,
-        )
-        out[OVERALL_COL["id"]] = overall_average_band(
-            use_g,
-            stats,
-            threshold_overrides=threshold_overrides,
-            metric_p100=metric_p100,
-            metric_p0=metric_p0,
-        ).get("percentile")
-        for section in _avg_category_columns(g):
-            col_id = section["id"]
-            out[col_id] = category_average_band(
-                use_g,
-                section["id"],
-                stats,
-                threshold_overrides=threshold_overrides,
-                metric_p100=metric_p100,
-                metric_p0=metric_p0,
-            ).get("percentile")
-        return out
-    bg, bc = _band_group_cat(player, group, cat)
-    if bg is None or bc is None:
-        return out
-    use_g, use_c = (g, cat) if _bench_group_for_filter(group) else (bg, bc)
-    stats = stats_for_value_mode(
-        scoring_stats(player),
-        use_g,
-        export_level=export_level,
-        value_mode=mode,
-    )
-    out[CATEGORY_AVG_COL["id"]] = category_average_band(
-        use_g,
-        use_c,
-        stats,
-        threshold_overrides=threshold_overrides,
-        metric_p100=metric_p100,
-        metric_p0=metric_p0,
-    ).get("percentile")
-    for mid in metrics_for(g, cat, threshold_overrides):
-        abbr = metric_defs()[mid]["abbr"]
-        if mid not in metrics_for(use_g, use_c, threshold_overrides):
-            continue
-        out[abbr] = band_metric(
-            use_g,
-            use_c,
-            mid,
-            stats.get(mid),
-            threshold_overrides=threshold_overrides,
-            metric_p100=metric_p100,
-            metric_p0=metric_p0,
-        ).get("percentile")
-    return out
-
-
 def _set_sort_value(row: dict, col_id: str, value: float | None) -> None:
     if value is None:
         return
@@ -1740,31 +1581,6 @@ def _build_rows(
             _set_sort_value(row, abbr, band.get("value"))
         rows.append(row)
     return rows
-
-
-EVAL_GROUPS = tuple((key, label) for key, label, _css in POS_GROUPS if key != "all")
-EVAL_GROUPS_GK = tuple((key, label) for key, label in EVAL_GROUPS if key == "gk")
-EVAL_GROUPS_OUTFIELD = tuple((key, label) for key, label in EVAL_GROUPS if key != "gk")
-
-
-def _eval_groups_for_player(player: dict | None) -> tuple[tuple[str, str], ...]:
-    pg = (player or {}).get("pos_group") or "mid"
-    return EVAL_GROUPS_GK if is_gk_group(pg) else EVAL_GROUPS_OUTFIELD
-
-
-def _normalize_eval_group(
-    group: str | None,
-    fallback: str | None = "mid",
-    *,
-    player: dict | None = None,
-) -> str:
-    options = _eval_groups_for_player(player) if player is not None else EVAL_GROUPS
-    allowed = {key for key, _ in options}
-    default = fallback or (options[0][0] if options else "mid")
-    if default not in allowed:
-        default = next(iter(allowed), "mid")
-    g = group or default
-    return g if g in allowed else default
 
 
 def _player_modal_body(

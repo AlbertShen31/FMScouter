@@ -9,7 +9,7 @@ from dash import Input, Output, State, callback, clientside_callback, dcc, html,
 import dash_bootstrap_components as dbc
 import dash_mantine_components as dmc
 
-from components.player_filters import help_icon
+from components.player_filters import help_card_header
 from components.scouting_shell import job_busy_overlay
 import services.compute_progress as compute_progress
 import services.export_library as lib
@@ -38,26 +38,8 @@ _STAFF_SCOPE_OPTIONS = [
 ]
 
 
-def _as_list(value) -> list:
-    if value is None:
-        return []
-    if isinstance(value, (list, tuple)):
-        return [v for v in value if v is not None]
-    return [value]
-
-
-def _fm_paths_label(paths: list[str]) -> str:
-    cleaned = [str(p).strip() for p in paths if str(p).strip()]
-    if not cleaned:
-        return ""
-    if len(cleaned) == 1:
-        return cleaned[0]
-    names = [Path(p).name for p in cleaned]
-    return f"{len(cleaned)} saves: " + ", ".join(names)
-
-
 def _resolve_save_paths(paths, path_label: str | None = None) -> list[str]:
-    cleaned = [str(p).strip() for p in _as_list(paths) if str(p).strip()]
+    cleaned = [str(p).strip() for p in fms.coerce_list(paths) if str(p).strip()]
     if cleaned:
         return cleaned
     single = str(path_label or "").strip()
@@ -86,18 +68,6 @@ _NATION_OPTIONS = [
 _HEIGHT_OPTIONS = fms.height_select_options()
 _HEIGHT_MIN_DEFAULT = str(fms.HEIGHT_IN_MIN)
 _HEIGHT_MAX_DEFAULT = str(fms.HEIGHT_IN_MAX)
-
-
-def _card_header(title: str, tip: str, help_id: str) -> dbc.CardHeader:
-    return dbc.CardHeader(
-        html.Div(
-            [
-                html.Span(title),
-                *help_icon(tip, help_id),
-            ],
-            className="rs-card-header-title",
-        )
-    )
 
 
 def _default_path_hint() -> str:
@@ -138,7 +108,7 @@ def layout(**_kwargs):
                 [
                     dbc.Card(
                         [
-                            _card_header("1. Save & scope", PAGE_TIP, "sx-tip"),
+                            help_card_header("1. Save & scope", PAGE_TIP, "sx-tip"),
                             dbc.CardBody(
                                 [
                                     html.Label(
@@ -781,7 +751,7 @@ def sx_browse(n_clicks, current_paths, current_path, pick_rev):
     if not picked:
         return no_update, no_update, no_update
     # Always bump pick-rev so re-choosing the same set retriggers preload.
-    return picked, _fm_paths_label(picked), int(pick_rev or 0) + 1
+    return picked, fms.fm_paths_label(picked), int(pick_rev or 0) + 1
 
 
 @callback(

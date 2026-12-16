@@ -19,7 +19,7 @@ from dash import (
 import dash_bootstrap_components as dbc
 import dash_mantine_components as dmc
 
-from components.player_filters import help_icon
+from components.player_filters import help_card_header, help_icon
 from components.player_table import default_page_size_value, page_size_select_data
 from components.scouting_shell import decode_upload, job_busy_overlay, upload_error
 import services.compute_progress as compute_progress
@@ -65,18 +65,6 @@ UP_COMPUTE_ALL_TIP = (
     "Recompute role scores, stats percentiles, and archetype filter fields for every eligible "
     "saved file."
 )
-
-
-def _card_header(title: str, tip: str, help_id: str) -> dbc.CardHeader:
-    return dbc.CardHeader(
-        html.Div(
-            [
-                html.Span(title),
-                *help_icon(tip, help_id),
-            ],
-            className="rs-card-header-title",
-        )
-    )
 
 
 def _yes_no(ok: bool) -> html.Span:
@@ -1012,7 +1000,7 @@ def layout(**_kwargs):
             ),
             dbc.Card(
                 [
-                    _card_header("1. FM export views", UP_VIEW_TIP, "up-help-view"),
+                    help_card_header("1. FM export views", UP_VIEW_TIP, "up-help-view"),
                     dbc.CardBody(_view_panel()),
                 ],
                 className="mb-3 rs-section-card",
@@ -1044,7 +1032,7 @@ def layout(**_kwargs):
                     ),
                     dbc.Card(
                         [
-                            _card_header(
+                            help_card_header(
                                 "3. Create multi-year pack",
                                 UP_MULTI_YEAR_TIP,
                                 "up-help-multi-year",
@@ -1055,7 +1043,7 @@ def layout(**_kwargs):
                     ),
                     dbc.Card(
                         [
-                            _card_header(
+                            help_card_header(
                                 "4. Add latest year",
                                 UP_ROLL_YEAR_TIP,
                                 "up-help-roll-year",
@@ -1066,7 +1054,7 @@ def layout(**_kwargs):
                     ),
                     dbc.Card(
                         [
-                            _card_header(
+                            help_card_header(
                                 "5. Saved files & page eligibility",
                                 UP_ELIGIBILITY_TIP,
                                 "up-help-eligibility",

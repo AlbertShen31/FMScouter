@@ -45,6 +45,9 @@ from components.player_table import (
     style_header_conditional,
     table_css,
     with_nation_flags,
+    band_legend as _band_legend,
+    colored_group_abbr as _colored_group_abbr,
+    empty_depth_card_stats as _empty_depth_card_stats,
 )
 from components.scouting_shell import (
     append_ordered_keys,
@@ -95,16 +98,12 @@ from scoring.role_scorer import (
     combo_meta,
     combo_meta_for_column,
     foot_strength,
-    group_abbr_tone,
     normalize_eligibility,
     parse_combo_id,
     role_meta,
     score_band,
-    to_int,
 )
 from scoring.stats_scorer import (
-    adaptive_bound_options,
-    adaptive_metric_bound_maps,
     band_metric,
     category_abbr,
     category_average_band,
@@ -754,7 +753,6 @@ def _resolve_minutes_required(value, settings=None) -> float:
         except (TypeError, ValueError):
             pass
     return float(us.default_minutes_required(settings))
-
 
 
 def _minutes_cell(mins_raw, settings, *, minutes_required=None) -> str:
@@ -1522,54 +1520,6 @@ def _slot_cell_markdown(
     return f'<span class="pf-slot-cell">{text}</span>'
 
 
-def _formation_columns(formation_id: str | None) -> list[str]:
-    """Unique hybrid role columns from a formation, in first-seen slot order."""
-    seen: set[str] = set()
-    columns: list[str] = []
-    for slot in _formation_slots(formation_id):
-        column = slot["column"]
-        if column in seen:
-            continue
-        seen.add(column)
-        columns.append(column)
-    return columns
-
-
-def _colored_group_abbr(abbr: str, *, css: str = "rs-pill-groups"):
-    if not abbr:
-        return []
-    parts = []
-    for index, token in enumerate(abbr.split("/")):
-        if index:
-            parts.append(html.Span("/", className=f"{css}-sep"))
-        tone = group_abbr_tone(token)
-        class_name = f"{css} {tone}".strip() if tone else css
-        parts.append(html.Span(token, className=class_name))
-    return html.Span(parts, className="rs-group-abbr")
-
-
-def _band_legend(settings=None) -> html.Div:
-    settings = us.normalize(settings)
-    bands = settings["bands"]
-    chips = []
-    for band, label, text in (
-        ("elite", "Elite", f"≥ {us.format_cut(bands['elite'])}"),
-        ("good", "Good", f"≥ {us.format_cut(bands['good'])}"),
-        ("ok", "OK", f"≥ {us.format_cut(bands['ok'])}"),
-        ("poor", "Poor", f"< {us.format_cut(bands['ok'])}"),
-    ):
-        chips.append(
-            html.Span(
-                [
-                    html.Span(label, className="rs-legend-name"),
-                    html.Span(text, className="rs-legend-op"),
-                ],
-                className=f"rs-legend-chip {band}",
-            )
-        )
-    return html.Div(chips, className="rs-depth-legend")
-
-
 _POS_ELIG_TIPS = {
     "yes": "Eligible for this slot’s role (hybrids need both parts)",
     "partial": "Only partially eligible for this slot’s role",
@@ -1701,16 +1651,6 @@ def _depth_id_column(role_key: str) -> str | None:
 
 def _depth_role_key(meta: dict) -> str:
     return str(meta.get("id") or meta.get("column") or "_")
-
-
-def _empty_depth_card_stats(meta: dict) -> dict:
-    return {
-        "meta": meta,
-        "avg": None,
-        "counts": {"elite": 0, "good": 0, "ok": 0, "poor": 0},
-        "total": 0,
-        "names": "",
-    }
 
 
 _PITCH_LINE_ORDER = ("att", "mid", "def", "gk")
@@ -2348,15 +2288,6 @@ def _attach_year_maps_from_entry(stats_player: dict, entry: dict | None) -> dict
     return out
 
 
-def _newest_year_key(
-    by_year: dict | None,
-    years_present=None,
-) -> str | None:
-    from components.multi_year_ui import newest_year_key
-
-    return newest_year_key(by_year, years_present)
-
-
 def _stats_player_for_pct_basis(
     stats_player: dict | None,
     *,
@@ -2676,7 +2607,6 @@ def _depth_category_cells(
 ) -> list:
     """% AVG + metric cells for one depth row in a category view."""
     from scoring.stats_availability import metric_is_unavailable
-    from scoring.stats_scorer import is_gk_group
 
     blank = [
         html.Div(
@@ -4537,23 +4467,6 @@ def _role_metric_styles() -> list[dict]:
     return [{"if": {"column_id": col_id}, **_pf_col_box(col_id)} for col_id in col_ids]
 
 
-def _pct_metric_styles() -> list[dict]:
-    col_ids = [
-        *_PF_LEFT_COLS,
-        "Division",
-        "Age",
-        "Height",
-        "Feet",
-        "Injury",
-        "Nation",
-        "Inf",
-        "Best Pos",
-        "Minutes",
-        *PCT_COLS,
-    ]
-    return [{"if": {"column_id": col_id}, **_pf_col_box(col_id)} for col_id in col_ids]
-
-
 def _role_table_styles(theme, settings=None) -> tuple[list, list]:
     data = identity_data_styles(theme, settings=settings, extra=_role_metric_styles())
     # Override shared left-align for Division/Nation/Inf — Profiles centers those.
@@ -4711,98 +4624,6 @@ def _entry_to_role_table_row(
         )
     )
     return item, tip_row
-
-
-def _empty_slot_table_row(
-    slot: dict,
-    *,
-    settings,
-    theme=None,
-    slot_conflicted: bool = False,
-    slot_unique: bool = False,
-) -> tuple[dict, dict]:
-    settings = us.normalize(settings)
-    identity = _profile_identity_columns("role_scores", settings)
-    column = slot["column"]
-    label = slot.get("display_label") or slot.get("label") or "—"
-    item: dict = {
-        "id": f"slot-{slot['index']}-empty",
-        "_key": f"slot-{slot['index']}-empty",
-        "_profile_id": "",
-        "_role_column": column,
-        "_rank_raw": None,
-        "_score_raw": None,
-        "_overall_raw": None,
-        **{f"_{pct}_raw": None for pct in PCT_COLS},
-        "Slot": _slot_cell_markdown(
-            label, conflicted=slot_conflicted, unique=slot_unique
-        ),
-        "Role": _role_cell_markdown(column, theme=theme),
-        "Rank": "—",
-        "Score": "—",
-        "Minutes": "—",
-        "_minutes_raw": None,
-    }
-    for col in identity:
-        item[col] = "—"
-    item["Division"] = "—"
-    item["DivisionTier"] = ""
-    item["DivisionLimited"] = "no"
-    for pct in PCT_COLS:
-        item[pct] = "—"
-    return item, {}
-
-
-def _build_formation_xi_table_rows(
-    slots: list[dict],
-    *,
-    formation_id: str | None = None,
-    settings=None,
-    theme=None,
-    xi_view=None,
-    cache: _PfProfileCache | None = None,
-) -> tuple[list[dict], list[dict]]:
-    """One table row per formation slot using that slot’s selected XI rank."""
-    rows = []
-    tips = []
-    xi_view = _normalize_xi_view(xi_view)
-    xi_rank = _xi_rank(xi_view)
-    _starters, multi_starters, conflicted_slots, unique_slots = (
-        _formation_starter_slot_maps(
-            formation_id, slots, xi_view=xi_view, cache=cache
-        )
-    )
-    for slot in slots:
-        entry = _formation_xi_entry(
-            formation_id, slot, xi_view=xi_view, cache=cache
-        )
-        label = slot.get("display_label") or slot.get("label") or "—"
-        slot_index = int(slot["index"])
-        conflicted = slot_index in conflicted_slots
-        unique = slot_index in unique_slots
-        if entry:
-            item, tip = _entry_to_role_table_row(
-                entry,
-                settings=settings,
-                theme=theme,
-                slot_label=label,
-                slot_conflicted=conflicted,
-                slot_unique=unique,
-                row_id=f"slot-{slot['index']}-{entry.get('id') or 'player'}",
-                depth_rank=xi_rank,
-            )
-        else:
-            item, tip = _empty_slot_table_row(
-                slot,
-                settings=settings,
-                theme=theme,
-                slot_conflicted=conflicted,
-                slot_unique=unique,
-            )
-        item["_slot_order"] = slot_index
-        rows.append(item)
-        tips.append(tip)
-    return rows, tips
 
 
 def _build_role_table_rows(
@@ -6179,8 +6000,6 @@ def switch_profile_library(library_id, rev):
         [],
         no_update,
     )
-
-
 
 
 @callback(

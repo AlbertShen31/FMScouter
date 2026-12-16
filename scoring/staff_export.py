@@ -68,13 +68,6 @@ IDENTITY_ALIASES: dict[str, tuple[str, ...]] = {
 }
 
 
-def staff_attr_header_for_id(attr_id: str) -> str | None:
-    for header, mapped in STAFF_ATTR_HEADERS.items():
-        if mapped == attr_id:
-            return header
-    return None
-
-
 def _header_bases(header: list[str]) -> set[str]:
     return {str(h or "").strip() for h in header if str(h or "").strip()}
 

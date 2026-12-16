@@ -584,58 +584,6 @@ def resolve_slot_snapshot_path(
     return None
 
 
-def place_snapshot_file(
-    career_id: str,
-    season_id: str,
-    slot: SlotName,
-    source_path: str | Path,
-    *,
-    meta: dict[str, Any],
-    file_id: str | None = None,
-) -> dict[str, Any]:
-    """Move an existing gzip into the stable snapshot store and index the slot."""
-    if slot not in SLOTS:
-        raise ValueError(f"Invalid slot: {slot}")
-    safe = _safe_id(career_id)
-    sid = _safe_id(season_id)
-    if not _meta_path(safe).is_file():
-        raise ValueError(f"Unknown career: {career_id}")
-    season = get_season(safe, sid)
-    if season is None:
-        raise ValueError(f"Unknown season: {season_id}")
-
-    src = Path(source_path)
-    existing = (season.get("slots") or {}).get(slot) or {}
-    old_fid = _safe_id(str(existing.get("file_id") or "")) or None
-
-    fid = _safe_id(str(file_id or (meta or {}).get("file_id") or "")) or None
-    if not fid and src.parent.resolve() == _snapshots_dir(safe).resolve():
-        fid = _safe_id(src.stem) or None
-    if not fid:
-        fid = old_fid or _new_file_id()
-
-    dest = _stable_snapshot_path(safe, fid)
-    move_file(src, dest)
-    if old_fid and old_fid != fid:
-        _unlink_snapshot_file(safe, old_fid)
-
-    snap_meta = dict(meta or {})
-    snap_meta["file_id"] = fid
-    return _set_slot_meta(safe, sid, slot, snap_meta)
-
-
-def snapshot_file_path(career_id: str, season_id: str, slot: SlotName) -> Path:
-    """Resolved path for a slot snapshot (stable file_id preferred)."""
-    path = resolve_slot_snapshot_path(career_id, season_id, slot)
-    if path is not None:
-        return path
-    # Fall back to stable destination for callers that need a path object.
-    season = get_season(career_id, season_id)
-    meta = (season or {}).get("slots", {}).get(slot) if season else None
-    fid = _safe_id(str((meta or {}).get("file_id") or "")) or _new_file_id()
-    return _stable_snapshot_path(career_id, fid)
-
-
 def replace_seasons(career_id: str, seasons: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Rewrite seasons.json in one shot (snapshot files are left untouched)."""
     safe = _safe_id(career_id)
@@ -649,21 +597,6 @@ def replace_seasons(career_id: str, seasons: list[dict[str, Any]]) -> list[dict[
     normalized.sort(key=lambda s: (s.get("year_start") or 0, s.get("label") or ""))
     _write_seasons(safe, normalized)
     return normalized
-
-
-def reset_season_slots(career_id: str) -> None:
-    """Clear seasons.json indexes (snapshot files kept; legacy season dirs removed)."""
-    safe = _safe_id(career_id)
-    if not _meta_path(safe).is_file():
-        raise ValueError(f"Unknown career: {career_id}")
-    seasons_root = _career_dir(safe) / "seasons"
-    if seasons_root.exists():
-        shutil.rmtree(seasons_root)
-    seasons_root.mkdir(parents=True, exist_ok=True)
-    _write_seasons(safe, [])
-    active = get_active()
-    if active.get("career_id") == safe:
-        set_active(career_id=safe, season_id=None)
 
 
 def write_snapshot(
@@ -726,56 +659,6 @@ def load_snapshot(
     return _read_gzip_json(path) if path is not None else None
 
 
-def delete_slot(career_id: str, season_id: str, slot: SlotName) -> bool:
-    if slot not in SLOTS:
-        raise ValueError(f"Invalid slot: {slot}")
-    safe = _safe_id(career_id)
-    sid = _safe_id(season_id)
-    seasons = list_seasons(safe)
-    changed = False
-    existed = False
-    for item in seasons:
-        if item["id"] != sid:
-            continue
-        current = item["slots"].get(slot)
-        if current is not None:
-            existed = _unlink_snapshot_file(safe, current.get("file_id")) or existed
-            item["slots"][slot] = None
-            changed = True
-        break
-    legacy = _legacy_snapshot_path(safe, sid, slot)
-    if legacy.is_file():
-        legacy.unlink()
-        existed = True
-    if changed:
-        _write_seasons(safe, seasons)
-    return existed or changed
-
-
-def delete_season(career_id: str, season_id: str) -> bool:
-    safe = _safe_id(career_id)
-    sid = _safe_id(season_id)
-    seasons = list_seasons(safe)
-    target = next((s for s in seasons if s["id"] == sid), None)
-    kept = [s for s in seasons if s["id"] != sid]
-    if len(kept) == len(seasons):
-        return False
-    if target:
-        for slot in SLOTS:
-            meta = (target.get("slots") or {}).get(slot)
-            if meta:
-                _unlink_snapshot_file(safe, meta.get("file_id"))
-    _write_seasons(safe, kept)
-    season_path = _season_dir(safe, sid)
-    if season_path.exists():
-        shutil.rmtree(season_path)
-    active = get_active()
-    if active.get("career_id") == safe and active.get("season_id") == sid:
-        next_id = kept[-1]["id"] if kept else None
-        set_active(career_id=safe, season_id=next_id)
-    return True
-
-
 def career_options() -> list[dict[str, str]]:
     return [
         {"label": career["name"], "value": career["id"]}
@@ -805,13 +688,6 @@ def select_value_for_active(career_id: str | None = None) -> str:
         career_id = get_active().get("career_id")
     cid = normalize_career_id(career_id)
     return cid if cid else NONE_CAREER_VALUE
-
-
-def season_options(career_id: str) -> list[dict[str, str]]:
-    return [
-        {"label": season["label"], "value": season["id"]}
-        for season in list_seasons(career_id)
-    ]
 
 
 def _normalize_staging_item(raw: Any) -> dict[str, Any] | None:
@@ -972,15 +848,6 @@ def add_staging_item(
     return item
 
 
-def load_staging_snapshot(career_id: str, staging_id: str) -> dict[str, Any] | None:
-    item = get_staging_item(career_id, staging_id)
-    if item is None:
-        # Fall back to legacy path when index entry is missing.
-        return _read_gzip_json(_staging_snapshot_path(career_id, staging_id))
-    path = _staging_payload_path(career_id, item)
-    return _read_gzip_json(path) if path is not None else None
-
-
 def staging_snapshot_path(career_id: str, staging_id: str) -> Path:
     item = get_staging_item(career_id, staging_id)
     if item is not None:
@@ -1131,59 +998,6 @@ def add_staging_ref(
     items.append(item)
     _write_json(_staging_index_path(safe), {"items": items})
     return item
-
-
-def add_staging_from_file(
-    career_id: str,
-    source_path: str | Path,
-    *,
-    source: str | None = None,
-    source_name: str | None = None,
-    game_date: str | None = None,
-    season_id: str | None = None,
-    season_label: str | None = None,
-    year_start: int | None = None,
-    year_end: int | None = None,
-    suggested_slot: SlotName = "end",
-    player_count: int = 0,
-    managed_club_uid: Any = None,
-    managed_club_name: str | None = None,
-    file_id: str | None = None,
-) -> dict[str, Any]:
-    """Adopt an existing gzip into the stable store and register staging index."""
-    safe = _safe_id(career_id)
-    if not _meta_path(safe).is_file():
-        raise ValueError(f"Unknown career: {career_id}")
-    if suggested_slot not in SLOTS:
-        raise ValueError(f"Invalid slot: {suggested_slot}")
-    src = Path(source_path)
-    if not src.is_file():
-        raise FileNotFoundError(f"Snapshot file missing: {src}")
-
-    fid = _safe_id(str(file_id or "")) or None
-    if not fid and src.parent.resolve() == _snapshots_dir(safe).resolve():
-        fid = _safe_id(src.stem) or None
-    if not fid:
-        fid = _new_file_id()
-    dest = _stable_snapshot_path(safe, fid)
-    if src.resolve() != dest.resolve():
-        move_file(src, dest)
-
-    return add_staging_ref(
-        safe,
-        file_id=fid,
-        source=source,
-        source_name=source_name,
-        game_date=game_date,
-        season_id=season_id,
-        season_label=season_label,
-        year_start=year_start,
-        year_end=year_end,
-        suggested_slot=suggested_slot,
-        player_count=player_count,
-        managed_club_uid=managed_club_uid,
-        managed_club_name=managed_club_name,
-    )
 
 
 def delete_staging_item(career_id: str, staging_id: str) -> bool:

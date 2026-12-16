@@ -762,43 +762,6 @@ def job_busy_overlay(
     )
 
 
-def hist_block(
-    prefix: str,
-    *,
-    blank_figure,
-    toggle_title: str | None = None,
-) -> html.Div:
-    """Show/hide score-distribution chart block."""
-    button_props = {}
-    if toggle_title:
-        button_props["buttonProps"] = {"title": toggle_title}
-    return html.Div(
-        [
-            dmc.Button(
-                "Show score distribution",
-                id=f"{prefix}-hist-toggle",
-                n_clicks=0,
-                variant="light",
-                className="rs-hist-toggle",
-                **button_props,
-            ),
-            html.Div(
-                dcc.Graph(
-                    id=f"{prefix}-hist",
-                    figure=blank_figure,
-                    config={"displayModeBar": False},
-                    responsive=True,
-                    style={"width": "100%", "height": "240px"},
-                ),
-                id=f"{prefix}-hist-wrap",
-                className="rs-hist-wrap",
-                hidden=True,
-            ),
-        ],
-        className="rs-hist-block",
-    )
-
-
 # ── Callback registrars ──────────────────────────────────────────────────────
 
 
@@ -1834,42 +1797,3 @@ def register_marks_callbacks(
             return []
 
 
-def register_hist_toggle(
-    prefix: str,
-    *,
-    use_open_store: bool = False,
-) -> None:
-    """Toggle the hist wrap. Role scores also mirrors state into ``{prefix}-hist-open``."""
-    if use_open_store:
-
-        @callback(
-            Output(f"{prefix}-hist-open", "data"),
-            Output(f"{prefix}-hist-wrap", "hidden"),
-            Output(f"{prefix}-hist-toggle", "children"),
-            Input(f"{prefix}-hist-toggle", "n_clicks"),
-            State(f"{prefix}-hist-open", "data"),
-            prevent_initial_call=True,
-        )
-        def _toggle_hist(_clicks, opened):
-            opened = not bool(opened)
-            return (
-                opened,
-                not opened,
-                "Hide score distribution" if opened else "Show score distribution",
-            )
-
-    else:
-
-        @callback(
-            Output(f"{prefix}-hist-wrap", "hidden"),
-            Output(f"{prefix}-hist-toggle", "children"),
-            Input(f"{prefix}-hist-toggle", "n_clicks"),
-            State(f"{prefix}-hist-wrap", "hidden"),
-        )
-        def _toggle_hist(n, hidden):
-            if not n:
-                return True, "Show score distribution"
-            opened = bool(hidden)
-            return (not opened), (
-                "Hide score distribution" if opened else "Show score distribution"
-            )

@@ -815,42 +815,6 @@ def commit_import(
     }
 
 
-def import_save_to_career(
-    career_id: str,
-    save_path: str | Path,
-    *,
-    scope: str = "all",
-    season_label: str | None = None,
-    slot: SlotName | None = None,
-    replace: bool = False,
-    game_date_override: str | None = None,
-    schedule: ScheduleKind | str | None = None,
-) -> dict[str, Any]:
-    kind = (
-        normalize_schedule(schedule)
-        if schedule is not None
-        else careers.get_season_schedule(career_id)
-    )
-    preview = preview_import(
-        save_path=save_path,
-        scope=scope,
-        game_date_override=game_date_override,
-        schedule=kind,
-    )
-    classification = preview["classification"]
-    return commit_import(
-        career_id,
-        players=preview["players"],
-        meta=preview["meta"],
-        season_label=season_label,
-        season_id=classification["id"],
-        year_start=classification["year_start"],
-        year_end=classification["year_end"],
-        slot=slot or classification["slot"],
-        replace=replace,
-    )
-
-
 def import_csv_to_career(
     career_id: str,
     csv_text: str,

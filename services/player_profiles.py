@@ -1406,24 +1406,6 @@ def sync_formation_depth_from_exports(
     return total_added
 
 
-def sync_slot_depth_from_exports(
-    formation_id: str | None,
-    slot_index: int | str,
-    role_column: str,
-    *,
-    library_id: str | None = None,
-) -> int:
-    """Backward-compatible single-slot wrapper; prefer ``sync_formation_depth_from_exports``."""
-    role = str(role_column or "").strip()
-    if not role:
-        return 0
-    return sync_formation_depth_from_exports(
-        formation_id,
-        [{"index": slot_index, "column": role}],
-        library_id=library_id,
-    )
-
-
 def reinstate_exported_profile_on_slots(
     profile_id: str,
     *,
@@ -2271,11 +2253,6 @@ def refresh_profile_percentiles(settings=None) -> int:
     return updated
 
 
-def refresh_goalkeeper_percentiles(settings=None) -> int:
-    """Backward-compatible alias for :func:`refresh_profile_percentiles`."""
-    return refresh_profile_percentiles(settings)
-
-
 def _column_to_role_id() -> dict[str, str]:
     import config.role_weights.fm26_role_weight_config as pc
     from scoring.role_scorer import column_label, encode_role_ref, role_groups, role_meta
@@ -2764,72 +2741,6 @@ def save_profile_rows(
     return saved
 
 
-def save_profiles(
-    file_id: str,
-    player_keys: list[str],
-    *,
-    saved_from: str,
-    note: str | None = None,
-    role_entries: list[tuple[str, str]] | None = None,
-    payload: dict[str, Any] | None = None,
-    players: list[dict[str, Any]] | None = None,
-    settings=None,
-    source_label: str = "",
-) -> list[dict[str, Any]]:
-    """Build row snapshots then upsert. Prefer ``save_profile_rows`` for new callers."""
-    label = source_label
-    if not label and file_id:
-        entry = lib.get_file(file_id)
-        if entry:
-            label = lib.display_label(entry)
-
-    if saved_from == "role_scores":
-        if role_entries is None:
-            raise ValueError("Role saves require role_entries or expand_role_profile_rows.")
-        # Legacy path: role_entries only had keys — build from payload.
-        if payload is not None:
-            items = expand_role_profile_rows(
-                player_keys,
-                payload,
-                focus_roles=None,
-                hybrids_only=False,
-                eligible_only=False,
-            )
-            # Filter to requested pairs
-            wanted = {(str(a), str(b)) for a, b in role_entries}
-            items = [
-                item
-                for item in items
-                if (item["player_key"], item["role_column"]) in wanted
-            ]
-        else:
-            raise ValueError("Role saves need the scored payload to attach row data.")
-        return save_profile_rows(
-            items, saved_from=saved_from, source_label=label, note=note
-        )
-
-    # Stats: one row snapshot per player.
-    players = players or []
-    by_key = {stats_player_key(p): p for p in players if stats_player_key(p)}
-    items = []
-    for key in player_keys:
-        player = by_key.get(key)
-        if not player:
-            continue
-        items.append(
-            {
-                "player_key": key,
-                "role_column": "",
-                "row": build_stats_row_snapshot(
-                    player, settings=settings, cohort_players=players
-                ),
-            }
-        )
-    return save_profile_rows(
-        items, saved_from=saved_from, source_label=label, note=note
-    )
-
-
 def delete_profile(profile_id: str) -> bool:
     return bool(pop_profile(profile_id))
 
@@ -2852,57 +2763,6 @@ def pop_profile(profile_id: str) -> dict[str, Any] | None:
     _write_index(kept)
     role = _entry_role(removed)
     if role:
-        compact_depth_ranks(role)
-    return removed
-
-
-def pop_profiles_for_depth_remove(
-    profile_id: str,
-    *,
-    related_role_columns: list[str] | None = None,
-) -> list[dict[str, Any]]:
-    """Delete the clicked profile plus same-player profiles in related roles.
-
-    Returns deleted entry copies (for the undo tray). Related roles typically come
-    from the active formation so one remove clears every applicable formation role.
-    """
-    pid = str(profile_id or "").strip()
-    if not pid:
-        return []
-    target = get_profile(pid)
-    if not target:
-        return []
-    player_key = str(target.get("player_key") or "").strip()
-    roles = {
-        str(role).strip()
-        for role in (related_role_columns or [])
-        if str(role or "").strip()
-    }
-    roles.add(_entry_role(target))
-    roles.discard("")
-
-    index = _read_index()
-    removed: list[dict[str, Any]] = []
-    kept: list[dict[str, Any]] = []
-    touched_roles: set[str] = set()
-    for entry in index:
-        entry_role = _entry_role(entry)
-        same_player = player_key and str(entry.get("player_key") or "") == player_key
-        if same_player and entry_role in roles:
-            removed.append(dict(entry))
-            if entry_role:
-                touched_roles.add(entry_role)
-            continue
-        if str(entry.get("id") or "").strip() == pid:
-            removed.append(dict(entry))
-            if entry_role:
-                touched_roles.add(entry_role)
-            continue
-        kept.append(entry)
-    if not removed:
-        return []
-    _write_index(kept)
-    for role in sorted(touched_roles):
         compact_depth_ranks(role)
     return removed
 
@@ -3106,61 +2966,6 @@ def auto_rank_all_roles_by_score(role_columns: list[str] | None = None) -> int:
     return total
 
 
-def move_depth_rank(profile_id: str, direction: int) -> bool:
-    """Swap with neighbor in display order, then assign contiguous ranks for the role."""
-    pid = str(profile_id or "").strip()
-    if not pid or direction not in (-1, 1):
-        return False
-    profile = get_profile(pid)
-    if not profile:
-        return False
-    role = _entry_role(profile)
-    if not role:
-        return False
-    ordered = ordered_profiles_for_role(role)
-    ids = [str(entry.get("id") or "") for entry in ordered]
-    try:
-        index = ids.index(pid)
-    except ValueError:
-        return False
-    neighbor = index + int(direction)
-    if neighbor < 0 or neighbor >= len(ids):
-        return False
-    ids[index], ids[neighbor] = ids[neighbor], ids[index]
-    set_depth_ranks(role, ids)
-    return True
-
-
-def place_depth_rank(profile_id: str, target_rank: int) -> bool:
-    """Move profile to a 1-based rank within its role, then renumber 1…n."""
-    pid = str(profile_id or "").strip()
-    try:
-        want = int(target_rank)
-    except (TypeError, ValueError):
-        return False
-    if not pid or want < 1:
-        return False
-    profile = get_profile(pid)
-    if not profile:
-        return False
-    role = _entry_role(profile)
-    if not role:
-        return False
-    ordered = ordered_profiles_for_role(role)
-    ids = [str(entry.get("id") or "").strip() for entry in ordered]
-    ids = [eid for eid in ids if eid]
-    if pid not in ids:
-        return False
-    current = ids.index(pid) + 1
-    if current == want:
-        return False
-    ids.remove(pid)
-    insert_at = min(max(want, 1), len(ids) + 1) - 1
-    ids.insert(insert_at, pid)
-    set_depth_ranks(role, ids)
-    return True
-
-
 def role_score_from_profile(profile: dict[str, Any]) -> dict[str, Any]:
     row = profile.get("row") or {}
     role = profile.get("role_column") or row.get("Role") or ""
@@ -3176,21 +2981,3 @@ def role_score_from_profile(profile: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def percentile_from_profile(profile: dict[str, Any]) -> dict[str, Any] | None:
-    row = profile.get("row") or {}
-    if "overall" not in row and "defending" not in row:
-        return None
-    categories = {}
-    for cat_id in ("defending", "final_third", "possession"):
-        if cat_id not in row:
-            continue
-        categories[cat_id] = {
-            "label": row.get(f"{cat_id}_label") or cat_id,
-            "percentile": row.get(cat_id),
-            "color": row.get(f"{cat_id}_color"),
-        }
-    return {
-        "overall": row.get("overall"),
-        "overall_color": row.get("overall_color"),
-        "categories": categories,
-    }

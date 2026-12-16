@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from dash import dash_table, dcc, html
 import dash_mantine_components as dmc
 
-from scoring.role_scorer import FOOT_STRENGTH_NAMES, FootStrength, foot_strength
+from scoring.role_scorer import FOOT_STRENGTH_NAMES, FootStrength, foot_strength, group_abbr_tone
 
 IDENTITY_TEXT_COLS = frozenset(
     {
@@ -1641,3 +1641,52 @@ def table_caption_row(
         ],
         className="rs-table-caption-row mt-2",
     )
+
+
+def colored_group_abbr(abbr: str, *, css: str = "rs-pill-groups"):
+    """Position-group abbreviation with IP/OOP/hybrid tones (``DEF/MID``)."""
+    if not abbr:
+        return []
+    parts = []
+    for index, token in enumerate(abbr.split("/")):
+        if index:
+            parts.append(html.Span("/", className=f"{css}-sep"))
+        tone = group_abbr_tone(token)
+        class_name = f"{css} {tone}".strip() if tone else css
+        parts.append(html.Span(token, className=class_name))
+    return html.Span(parts, className="rs-group-abbr")
+
+
+def band_legend(settings=None) -> html.Div:
+    """Elite / Good / OK / Poor chips from the active score cuts."""
+    import services.ui_settings as us
+
+    settings = us.normalize(settings)
+    bands = settings["bands"]
+    chips = []
+    for band, label, text in (
+        ("elite", "Elite", f"≥ {us.format_cut(bands['elite'])}"),
+        ("good", "Good", f"≥ {us.format_cut(bands['good'])}"),
+        ("ok", "OK", f"≥ {us.format_cut(bands['ok'])}"),
+        ("poor", "Poor", f"< {us.format_cut(bands['ok'])}"),
+    ):
+        chips.append(
+            html.Span(
+                [
+                    html.Span(label, className="rs-legend-name"),
+                    html.Span(text, className="rs-legend-op"),
+                ],
+                className=f"rs-legend-chip {band}",
+            )
+        )
+    return html.Div(chips, className="rs-depth-legend")
+
+
+def empty_depth_card_stats(meta: dict) -> dict:
+    return {
+        "meta": meta,
+        "avg": None,
+        "counts": {"elite": 0, "good": 0, "ok": 0, "poor": 0},
+        "total": 0,
+        "names": "",
+    }

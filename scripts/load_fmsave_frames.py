@@ -143,19 +143,6 @@ def player_nation_ids(player) -> set[int]:
     return ids
 
 
-def drop_duplicate_players(df: pd.DataFrame) -> pd.DataFrame:
-    """Keep one row per player (team-slot duplicates share name + unique_id)."""
-    if "unique_id" in df.columns:
-        subset = ["unique_id"]
-    elif "uid" in df.columns:
-        subset = ["uid"]
-    else:
-        subset = ["name"]
-    if "name" in df.columns and subset != ["name"]:
-        subset = ["name", *subset]
-    return df.drop_duplicates(subset=subset, keep="first")
-
-
 def nation_mask(df: pd.DataFrame, nation_id: int) -> pd.Series:
     """True when primary or second nationality matches ``nation_id``."""
     primary = pd.to_numeric(df.get("nation_id"), errors="coerce") == nation_id

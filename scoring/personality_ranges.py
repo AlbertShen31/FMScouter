@@ -198,18 +198,6 @@ def attr_help(attr: str) -> dict[str, str] | None:
     return dict(info) if info else None
 
 
-def attr_help_text(attr: str) -> str:
-    """Plain-text tooltip: definition plus high/low score meaning."""
-    info = ATTR_INFO.get(attr)
-    if not info:
-        return attr
-    return (
-        f"{info['definition']}\n\n"
-        f"High: {info['high']}\n\n"
-        f"Low: {info['low']}"
-    )
-
-
 def _lerp_rgb(a: tuple[int, int, int], b: tuple[int, int, int], t: float) -> tuple[int, int, int]:
     t = max(0.0, min(1.0, t))
     return tuple(int(round(x + (y - x) * t)) for x, y in zip(a, b))

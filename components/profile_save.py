@@ -9,7 +9,6 @@ from components.player_filters import help_icon
 from components.scouting_shell import as_list, parsed_players
 import services.export_library as lib
 import services.player_profiles as profiles
-from scoring.stats_scorer import player_key as stats_player_key
 
 
 def profile_save_panel(*, prefix: str, section_number: int) -> dbc.Card:
@@ -122,101 +121,6 @@ def _profiles_stats_eligible(parsed) -> bool:
     if not file_id:
         return False
     return lib.file_eligible_for(file_id, "stats")
-
-
-def register_profile_save_callbacks(
-    prefix: str,
-    *,
-    marked_store: str,
-    parsed_id: str,
-    saved_from: str,
-) -> None:
-    @callback(
-        Output(f"{prefix}-profile-preview", "children"),
-        Output(f"{prefix}-profile-save-btn", "disabled"),
-        Input(marked_store, "data"),
-        Input(parsed_id, "data"),
-        Input(f"{prefix}-table", "selected_row_ids"),
-        Input(f"{prefix}-profile-library", "value"),
-        State(f"{prefix}-table", "data"),
-    )
-    def _preview_marked(marked, parsed, selected_ids, library_id, table_data):
-        marked_list = _effective_marked_keys(marked, selected_ids, table_data)
-        has_data = bool(parsed_players(parsed) if parsed else [])
-        has_library = bool(str(library_id or "").strip())
-        if not marked_list:
-            preview = html.P("No players marked yet.", className="text-muted mb-0")
-        else:
-            n = len(marked_list)
-            preview = html.P(
-                f"{n} player{'s' if n != 1 else ''} marked for "
-                f"{_library_label(library_id)}.",
-                className="text-muted mb-0",
-            )
-        disabled = not marked_list or not has_data or not has_library
-        return preview, disabled
-
-    @callback(
-        Output(f"{prefix}-profile-status", "children"),
-        Output(marked_store, "data", allow_duplicate=True),
-        Input(f"{prefix}-profile-save-btn", "n_clicks"),
-        State(marked_store, "data"),
-        State(parsed_id, "data"),
-        State("ui-settings", "data"),
-        State(f"{prefix}-table", "selected_row_ids"),
-        State(f"{prefix}-table", "data"),
-        State(f"{prefix}-profile-library", "value"),
-        prevent_initial_call=True,
-    )
-    def _save_marked(
-        n_clicks, marked, parsed, settings, selected_ids, table_data, library_id
-    ):
-        if not n_clicks:
-            return no_update, no_update
-        marked_list = _effective_marked_keys(marked, selected_ids, table_data)
-        players = parsed_players(parsed)
-        if not marked_list or not players:
-            return no_update, no_update
-        try:
-            items = []
-            by_key = {stats_player_key(p): p for p in players if stats_player_key(p)}
-            for key in marked_list:
-                player = by_key.get(key)
-                if not player:
-                    continue
-                items.append(
-                    {
-                        "player_key": key,
-                        "role_column": "",
-                        "row": profiles.build_stats_row_snapshot(
-                            player,
-                            settings=settings,
-                            cohort_players=players,
-                        ),
-                    }
-                )
-            if not items:
-                raise ValueError("No marked players found in the current data.")
-            saved = profiles.save_profile_rows(
-                items,
-                saved_from=saved_from,
-                source_label=_source_label(parsed),
-                library_id=library_id,
-            )
-            msg = html.Div(
-                [
-                    html.Span("✓ ", className="rs-upload-ok"),
-                    html.Span(
-                        f"Saved {len(saved)} player{'s' if len(saved) != 1 else ''} "
-                        f"to {_library_label(library_id)}."
-                    ),
-                ],
-                className="up-save-row",
-            )
-        except Exception as exc:
-            msg = html.Div(str(exc), className="text-danger small")
-            return msg, no_update
-        return msg, []
 
 
 def register_role_profile_save_callbacks(
