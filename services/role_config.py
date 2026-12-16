@@ -454,17 +454,6 @@ def role_cfg(role_id: str) -> dict:
     return pc.all_positions[role_id]
 
 
-def role_phase(role_id: str) -> str:
-    return str(role_cfg(role_id).get("phase") or "")
-
-
-def attr_groups_for(role_id: str) -> list[tuple[str, list[tuple[str, str]]]]:
-    cfg = role_cfg(role_id)
-    if phase_is_gk(cfg.get("phase"), role_id):
-        return GK_ATTR_GROUPS
-    return OUTFIELD_ATTR_GROUPS
-
-
 def is_gk_role(role_id: str) -> bool:
     cfg = role_cfg(role_id)
     return phase_is_gk(cfg.get("phase"), role_id)
@@ -565,81 +554,6 @@ def create_pack(name: str | None, source: str = "copy") -> dict:
     return {"id": pack_id, "name": label, "source": "scratch" if source == "scratch" else "copy"}
 
 
-def save_pack_as(name: str | None) -> dict:
-    return create_pack(name, "copy")
-
-
-def _defaults_payload() -> tuple[str, dict]:
-    payload = _read_json(DEFAULTS_PATH)
-    if not payload:
-        return "User defaults", {}
-    name, roles = _roles_from_payload(payload)
-    return name or "User defaults", roles if isinstance(roles, dict) else {}
-
-
-def _write_defaults(name: str, roles: dict) -> None:
-    if not roles:
-        if DEFAULTS_PATH.exists():
-            DEFAULTS_PATH.unlink()
-        return
-    _atomic_write(
-        DEFAULTS_PATH,
-        {"name": name, "group_schema": pc.GROUP_SCHEMA, "roles": roles},
-    )
-
-
-def save_as_defaults() -> None:
-    """Make the current live weights the Reset / Built-in baseline."""
-    ensure_loaded()
-    _write_defaults("User defaults", snapshot())
-    global _DEFAULTS
-    _DEFAULTS = copy.deepcopy(pc.all_positions)
-
-
-def save_role_as_default(role_id: str) -> None:
-    """Overwrite one role in user defaults; leave every other role alone."""
-    ensure_loaded()
-    if role_id not in pc.all_positions or _DEFAULTS is None:
-        return
-    name, roles = _defaults_payload()
-    roles[role_id] = _role_overlay(pc.all_positions[role_id], role_id)
-    _write_defaults(name, roles)
-    _DEFAULTS[role_id] = copy.deepcopy(pc.all_positions[role_id])
-
-
-def restore_factory_defaults() -> None:
-    """Drop user default overrides and reload the Python factory weights."""
-    ensure_loaded()
-    if DEFAULTS_PATH.exists():
-        DEFAULTS_PATH.unlink()
-    global _DEFAULTS
-    assert _FACTORY is not None
-    _DEFAULTS = copy.deepcopy(_FACTORY)
-    _restore_defaults()
-    _write_active_id(BUILTIN)
-
-
-def restore_role_factory(role_id: str) -> None:
-    """Restore one role to Python factory weights and drop its user default."""
-    ensure_loaded()
-    if not _FACTORY or role_id not in _FACTORY:
-        return
-    pc.all_positions[role_id] = copy.deepcopy(_FACTORY[role_id])
-    if _DEFAULTS is not None:
-        _DEFAULTS[role_id] = copy.deepcopy(_FACTORY[role_id])
-    name, roles = _defaults_payload()
-    if role_id in roles:
-        roles.pop(role_id)
-        _write_defaults(name, roles)
-    if _ACTIVE != BUILTIN:
-        persist_live()
-
-
-def has_user_defaults() -> bool:
-    ensure_loaded()
-    return DEFAULTS_PATH.exists()
-
-
 def set_attr_tier(role_id: str, attr: str, tier: str) -> str:
     """Set one attribute to Off, Key, Preferred, or Useful."""
     ensure_loaded()
@@ -662,14 +576,6 @@ def set_attr_tier(role_id: str, attr: str, tier: str) -> str:
     return tier
 
 
-def cycle_attr(role_id: str, attr: str) -> str:
-    """Promote one attribute through Off → Key → Preferred → Useful."""
-    ensure_loaded()
-    if role_id not in pc.all_positions:
-        return "none"
-    return set_attr_tier(role_id, attr, NEXT_TIER[attr_tier(pc.all_positions[role_id], attr)])
-
-
 def clear_role(role_id: str) -> None:
     """Turn off every key / preferred / useful attribute. Groups stay."""
     ensure_loaded()
@@ -685,15 +591,6 @@ def reset_role(role_id: str) -> None:
     if not saved:
         return
     pc.all_positions[role_id] = copy.deepcopy(saved)
-
-
-def reset_all() -> None:
-    ensure_loaded()
-    if _SAVED is not None:
-        pc.all_positions.clear()
-        pc.all_positions.update(copy.deepcopy(_SAVED))
-        return
-    _restore_defaults()
 
 
 def toggle_role_group(role_id: str, group: str) -> list[str]:

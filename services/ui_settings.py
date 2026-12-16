@@ -364,25 +364,6 @@ def _hex_color(value, default: str) -> str:
     return default
 
 
-def default_stats_thresholds() -> dict[str, Any]:
-    """Active MustermannFM / pack cut-points (compat helper)."""
-    import services.stats_threshold_packs as stp
-
-    return stp.builtin_thresholds()
-
-
-def normalize_stats_thresholds(raw=None) -> dict[str, Any]:
-    import services.stats_threshold_packs as stp
-
-    return stp.normalize_thresholds(raw)
-
-
-def stats_thresholds_differ(tree: dict[str, Any] | None) -> bool:
-    import services.stats_threshold_packs as stp
-
-    return stp.thresholds_differ(tree)
-
-
 def _clamp_attr_threshold(value, default: int) -> int:
     try:
         number = int(round(float(value)))
@@ -656,12 +637,6 @@ def shortlist_column_scope(col: str, cfg: dict[str, Any]) -> str:
     return _normalize_scope((cfg.get("scopes") or {}).get(col))
 
 
-def shortlist_scope_values(cfg: dict[str, Any]) -> list[str]:
-    order = list(cfg.get("order") or DEFAULT_SHORTLIST_ORDER)
-    scopes = cfg.get("scopes") or {}
-    return [_normalize_scope(scopes.get(col)) for col in order]
-
-
 def shortlist_columns_for(page: str, settings=None) -> list[str]:
     """Ordered identity columns for role_scores or player_stats shortlist tables."""
     cfg = normalize(settings)["shortlist_columns"]
@@ -790,12 +765,6 @@ def normalize_modal_identity_fields(raw=None, *, legacy_extra=None) -> dict[str,
     return defaults
 
 
-def modal_identity_scope_values(cfg: dict[str, Any]) -> list[str]:
-    order = list(cfg.get("order") or [])
-    scopes = cfg.get("scopes") or {}
-    return [_normalize_scope(scopes.get(key)) for key in order]
-
-
 def modal_identity_fields_for(page: str, settings=None) -> list[tuple[str, str, str]]:
     """(label, key, section) rows for the player modal on one page."""
     from components.player_modal import STAR_ATTRIBUTES_BROKEN
@@ -817,7 +786,6 @@ def modal_identity_fields_for(page: str, settings=None) -> list[tuple[str, str, 
             continue
         out.append((labels.get(key, key), key, sections.get(key, "identity")))
     return out
-
 
 
 def normalize_page_size_options(raw=None) -> list[int]:
@@ -860,23 +828,6 @@ def set_salary_period(period: str, pack_id: str | None = None) -> dict[str, Any]
     current = load(pack_id)
     current["salary_period"] = normalize_salary_period(period)
     return save(current, current.get("id"))
-
-
-def normalize_modal_extra_fields(raw=None) -> list[str]:
-    allowed = set(ALLOWED_MODAL_EXTRA_FIELDS)
-    if isinstance(raw, str):
-        raw = [part.strip() for part in raw.replace(";", ",").split(",")]
-    if not isinstance(raw, (list, tuple)):
-        return []
-    out: list[str] = []
-    seen: set[str] = set()
-    for item in raw:
-        key = str(item or "").strip()
-        if key not in allowed or key in seen:
-            continue
-        seen.add(key)
-        out.append(key)
-    return out
 
 
 def normalize_tier_badge_colors(raw=None) -> dict[str, str]:
@@ -1642,49 +1593,12 @@ def score_colors(settings=None) -> dict[str, tuple[str, str]]:
     }
 
 
-def band_text_color(band: str, settings=None, *, theme: str | None = None) -> str:
-    """Saturated tier text color from UI settings (Score bands colors).
-
-    Pass already-normalized settings when coloring many cells — ``normalize`` is
-    expensive and must not run per cell in table builds.
-    """
-    if not isinstance(settings, dict) or "colors" not in settings:
-        settings = normalize(settings)
-    colors = settings["colors"][band]
-    if theme == "light":
-        return colors["fg"]
-    return colors["bar"]
-
-
 def band_text_colors(settings=None, *, theme: str | None = None) -> dict[str, str]:
     """Band → text color map for bulk shortlist/table rendering."""
     if not isinstance(settings, dict) or "colors" not in settings:
         settings = normalize(settings)
     key = "fg" if theme == "light" else "bar"
     return {band: settings["colors"][band][key] for band in BAND_KEYS}
-
-
-def css_vars(settings=None) -> dict[str, str]:
-    settings = normalize(settings)
-    vars_: dict[str, str] = {}
-    for band in BAND_KEYS:
-        colors = settings["colors"][band]
-        vars_[f"--band-{band}-bg"] = colors["bg"]
-        vars_[f"--band-{band}-fg"] = colors["fg"]
-        vars_[f"--band-{band}-bar"] = colors["bar"]
-    for band in BAND_KEYS:
-        colors = settings["attribute_colors"][band]
-        vars_[f"--attr-band-{band}-bg"] = colors["bg"]
-        vars_[f"--attr-band-{band}-fg"] = colors["fg"]
-        vars_[f"--attr-band-{band}-bar"] = colors["bar"]
-    badge = settings["tier_badge_colors"]
-    vars_["--rc-key"] = badge["key"]
-    vars_["--rc-green"] = badge["preferred"]
-    vars_["--rc-blue"] = badge["useful"]
-    for tier, colors in settings["personality_tier_colors"].items():
-        vars_[f"--pers-tier-{tier}-bg"] = colors["bg"]
-        vars_[f"--pers-tier-{tier}-fg"] = colors["fg"]
-    return vars_
 
 
 def personality_tier_colors(settings=None) -> dict[str, dict[str, str]]:
@@ -1750,16 +1664,6 @@ def depth_undo_max(settings=None) -> int:
 
 def modal_identity_fields(settings=None) -> dict[str, Any]:
     return copy.deepcopy(normalize(settings)["modal_identity_fields"])
-
-
-def modal_extra_fields(settings=None) -> list[str]:
-    """Legacy helper: keys enabled on both pages."""
-    cfg = normalize(settings)["modal_identity_fields"]
-    return [
-        key
-        for key in cfg.get("order") or []
-        if _normalize_scope((cfg.get("scopes") or {}).get(key)) == "both"
-    ]
 
 
 def tier_badge_colors(settings=None) -> dict[str, str]:

@@ -908,11 +908,6 @@ def is_fully_eligible(value) -> bool:
     return normalize_eligibility(value) == ELIGIBILITY_FULL
 
 
-def is_scoring_eligible(value) -> bool:
-    """Full or partial — player is position-viable for the role."""
-    return normalize_eligibility(value) != ELIGIBILITY_NONE
-
-
 def player_matched_groups(positions: list[dict[str, str]]) -> set[str]:
     return {group for group in pc.GROUP_IDS if is_eligible(positions, group)}
 
@@ -1256,10 +1251,6 @@ def role_meta(role_ref: str) -> dict[str, str]:
             column_label(role_id, cfg, scoring_group=scoring_group)
         ),
     }
-
-
-def role_option_label(role_id: str) -> str:
-    return compact_role_label(role_id)
 
 
 COMBO_IP_WEIGHT = 2.0
@@ -1960,43 +1951,6 @@ def score_players(
     return scored
 
 
-def scored_csv(rows: list[dict[str, Any]], role_labels: list[str]) -> str:
-    fieldnames = [
-        "Name",
-        "Age",
-        "Club",
-        "Division",
-        "Nation",
-        "Position",
-        "Best Pos",
-        "Style",
-        "Height",
-        "Left Foot",
-        "Right Foot",
-        "Inf",
-        "Injury",
-        "Injured On",
-        "Time Missed",
-        "Squad",
-        *role_labels,
-        *[f"{label} eligible" for label in role_labels],
-        "Best Role Score",
-        "Best Role",
-    ]
-    buf = io.StringIO()
-    writer = csv.DictWriter(
-        buf, fieldnames=fieldnames, delimiter=";", extrasaction="ignore", lineterminator="\n"
-    )
-    writer.writeheader()
-    for row in rows:
-        out = {key: row.get(key, "-") for key in fieldnames}
-        for key, value in out.items():
-            if value in (None, ""):
-                out[key] = "-"
-        writer.writerow(out)
-    return buf.getvalue()
-
-
 PLANNED_SQUAD_IDENTITY = [
     "Name",
     "Age",
@@ -2061,82 +2015,3 @@ def combo_column_labels(combos: list[dict[str, str]] | None = None) -> list[str]
     ]
 
 
-def planned_squad_fieldnames(
-    view_roles: list[str],
-    combos: list[dict[str, str]] | None = None,
-    set_pieces_selected: list[str] | None = None,
-    *,
-    include_parts: bool = True,
-) -> list[str]:
-    cols = list(PLANNED_SQUAD_IDENTITY)
-    cols.append("View roles")
-    for col in expand_view_role_columns(view_roles, combos, include_parts=include_parts):
-        cols.append(col)
-    for col in set_piece_columns(set_pieces_selected):
-        if col not in cols:
-            cols.append(col)
-    return cols
-
-
-def planned_squad_export_rows(
-    rows: list[dict[str, Any]],
-    marked_keys: list[str],
-    view_roles: list[str],
-    combos: list[dict[str, str]] | None = None,
-    set_pieces_selected: list[str] | None = None,
-    *,
-    include_parts: bool = True,
-) -> list[dict[str, Any]]:
-    marked = set(marked_keys or [])
-    if not marked or not view_roles:
-        return []
-    fieldnames = planned_squad_fieldnames(
-        view_roles, combos, set_pieces_selected, include_parts=include_parts
-    )
-    view_label = ", ".join(view_roles)
-    out: list[dict[str, Any]] = []
-    for row in rows:
-        if player_row_key(row) not in marked:
-            continue
-        item: dict[str, Any] = {"View roles": view_label}
-        for key in fieldnames:
-            if key == "View roles":
-                continue
-            val = row.get(key)
-            item[key] = val if val not in (None, "") else "-"
-        out.append(item)
-    return out
-
-
-def planned_squad_csv(
-    rows: list[dict[str, Any]],
-    marked_keys: list[str],
-    view_roles: list[str],
-    combos: list[dict[str, str]] | None = None,
-    set_pieces_selected: list[str] | None = None,
-    *,
-    include_parts: bool = True,
-) -> str:
-    fieldnames = planned_squad_fieldnames(
-        view_roles, combos, set_pieces_selected, include_parts=include_parts
-    )
-    export_rows = planned_squad_export_rows(
-        rows,
-        marked_keys,
-        view_roles,
-        combos,
-        set_pieces_selected,
-        include_parts=include_parts,
-    )
-    buf = io.StringIO()
-    writer = csv.DictWriter(
-        buf, fieldnames=fieldnames, delimiter=";", extrasaction="ignore", lineterminator="\n"
-    )
-    writer.writeheader()
-    for row in export_rows:
-        out = {key: row.get(key, "-") for key in fieldnames}
-        for key, value in out.items():
-            if value in (None, ""):
-                out[key] = "-"
-        writer.writerow(out)
-    return buf.getvalue()

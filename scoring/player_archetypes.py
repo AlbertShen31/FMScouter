@@ -374,28 +374,6 @@ def high_archetype_ids_for_player(
     return earned
 
 
-def earned_high_archetype_ids(
-    player: dict[str, Any] | None,
-    *,
-    settings: dict[str, Any] | None = None,
-    threshold_overrides: dict[str, Any] | None = None,
-    metric_p100: dict[str, float] | None = None,
-    metric_p0: dict[str, float] | None = None,
-    limited_divisions: set[str] | frozenset[str] | list[str] | None = None,
-    value_mode: str = "raw",
-) -> set[str]:
-    """Archetype ids earned at Bronze / Silver / Gold for this player."""
-    return high_archetype_ids_for_player(
-        player,
-        settings=settings,
-        threshold_overrides=threshold_overrides,
-        metric_p100=metric_p100,
-        metric_p0=metric_p0,
-        limited_divisions=limited_divisions,
-        value_mode=value_mode,
-    )
-
-
 def stamp_high_archetypes(
     players: list[dict[str, Any]] | None,
     *,

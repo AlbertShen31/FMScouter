@@ -10,7 +10,6 @@ from dash import (
     callback,
     clientside_callback,
     ctx,
-    dash_table,
     dcc,
     html,
     no_update,
@@ -45,8 +44,6 @@ from scoring.export_sources import (
     normalize_export_source,
 )
 from scoring.role_scorer import (
-    COMBO_IP_WEIGHT,
-    COMBO_OOP_WEIGHT,
     ELIGIBILITY_FULL,
     ELIGIBILITY_NONE,
     ELIGIBILITY_PARTIAL,
@@ -62,7 +59,6 @@ from scoring.role_scorer import (
     default_partial_adjacency,
     expand_view_role_columns,
     foot_match,
-    group_abbr_tone,
     has_bucket_role_refs,
     normalize_combos,
     normalize_eligibility,
@@ -88,7 +84,6 @@ from scoring.role_scorer import (
 )
 from components.profile_save import (
     profile_save_panel,
-    register_profile_save_callbacks,
     register_role_profile_save_callbacks,
 )
 from components.player_detail import (
@@ -124,6 +119,9 @@ from components.player_table import (
     table_caption_row,
     table_css,
     with_nation_flags,
+    band_legend as _band_legend,
+    colored_group_abbr as _colored_group_abbr,
+    empty_depth_card_stats as _empty_depth_card_stats,
 )
 import services.export_library as lib
 import services.formations as fm
@@ -144,7 +142,7 @@ def _shortlist_row_key(row: dict) -> str:
 
 def _marked_selected_ids(table_rows: list[dict] | None, marked) -> list[str]:
     """DataTable selected_row_ids for keys in the marked store (current page rows)."""
-    marked_set = set(_as_list(marked))
+    marked_set = set(as_list(marked))
     if not marked_set:
         return []
     return [
@@ -245,11 +243,11 @@ def _migrate_min_score_persist(persist: dict | None) -> tuple[str, str]:
 def _persist_has_state(persist: dict | None, settings: dict | None = None) -> bool:
     p = {**PERSIST_DEFAULTS, **(persist or {})}
     if (
-        _as_list(p.get("roles"))
+        as_list(p.get("roles"))
         or normalize_combos(p.get("combos"))
         or p.get("formation")
-        or _as_list(p.get("set_pieces"))
-        or _as_list(p.get("focus_role"))
+        or as_list(p.get("set_pieces"))
+        or as_list(p.get("focus_role"))
         or p.get("hybrids_only")
         or _normalize_pos_match(p.get("pos_match")) != "yes"
         or _normalize_club_filter(p.get("club_filter")) != "any"
@@ -473,11 +471,6 @@ def _configured_years_for_file(file_id: str | None) -> list[str] | None:
         return None
 
 
-def _configured_years_for_payload(payload: dict | None) -> list[str] | None:
-    """Years from the squad file (primary). Prefer per-row via ``_row_configured_years``."""
-    return _configured_years_for_file(str((payload or {}).get("file_id") or "").strip())
-
-
 def _row_configured_years(row: dict | None, payload: dict | None) -> list[str] | None:
     fid = str((row or {}).get("_source_file_id") or "").strip()
     if not fid:
@@ -539,28 +532,6 @@ def _passes_pos_match(pos_elig: str, pos_match: str) -> bool:
     if pos_match == "partial":
         return pos_elig in ("yes", "partial")
     return True
-
-
-def _band_legend(settings=None) -> html.Div:
-    settings = us.normalize(settings)
-    bands = settings["bands"]
-    chips = []
-    for band, label, text in (
-        ("elite", "Elite", f"≥ {us.format_cut(bands['elite'])}"),
-        ("good", "Good", f"≥ {us.format_cut(bands['good'])}"),
-        ("ok", "OK", f"≥ {us.format_cut(bands['ok'])}"),
-        ("poor", "Poor", f"< {us.format_cut(bands['ok'])}"),
-    ):
-        chips.append(
-            html.Span(
-                [
-                    html.Span(label, className="rs-legend-name"),
-                    html.Span(text, className="rs-legend-op"),
-                ],
-                className=f"rs-legend-chip {band}",
-            )
-        )
-    return html.Div(chips, className="rs-depth-legend")
 
 
 def _phase_legend() -> html.Div:
@@ -772,19 +743,6 @@ def _set_piece_check_label(profile: dict) -> str:
     if profile["id"] == "ifk":
         return "IFK (cross)"
     return profile["label"]
-
-
-def _colored_group_abbr(abbr: str, *, css: str = "rs-pill-groups"):
-    if not abbr:
-        return []
-    parts = []
-    for index, token in enumerate(abbr.split("/")):
-        if index:
-            parts.append(html.Span("/", className=f"{css}-sep"))
-        tone = group_abbr_tone(token)
-        class_name = f"{css} {tone}".strip() if tone else css
-        parts.append(html.Span(token, className=class_name))
-    return html.Span(parts, className="rs-group-abbr")
 
 
 def _set_piece_panel(settings=None) -> html.Details:
@@ -1751,14 +1709,6 @@ def layout():
 )
 
 
-def _labels(role_ids: list[str]) -> list[str]:
-    return [role_meta(role_id)["column"] for role_id in role_ids]
-
-
-def _as_list(value) -> list:
-    return as_list(value)
-
-
 def _cell_number(value) -> float:
     if value in (None, "", "-"):
         return 0.0
@@ -2050,55 +2000,6 @@ def _column_sort_key(
         text = name_sort_text(value)
         return (1, "\uffff") if not text or text in ("-", "—") else (0, text.casefold())
     return (1, "\uffff") if blank else (0, str(value).casefold())
-
-
-
-def _reorder_built_rows(
-    table_rows: list[dict],
-    tooltip_data: list | None,
-    *,
-    raw_by_key: dict[str, dict],
-    sort_by,
-    score_cols: list[str],
-    min_score_quantifier: str,
-) -> tuple[list[dict], list]:
-    """Reorder already-rendered table rows without rebuilding markdown cells."""
-    tips = list(tooltip_data or [])
-    if len(tips) < len(table_rows):
-        tips.extend({} for _ in range(len(table_rows) - len(tips)))
-    else:
-        tips = tips[: len(table_rows)]
-    paired = list(zip(table_rows, tips))
-
-    def raw_for(display: dict) -> dict:
-        key = str(display.get("id") or display.get("_key") or "").strip()
-        return raw_by_key.get(key) or display
-
-    if sort_by:
-        item = sort_by[0]
-        column = item.get("column_id")
-        reverse = item.get("direction") == "desc"
-        finance_col = column in ("Salary", "Transfer Value")
-        paired.sort(
-            key=lambda pair: _column_sort_key(
-                column,
-                raw_for(pair[0]).get(column),
-                raw_for(pair[0]),
-                desc=reverse if finance_col else False,
-            ),
-            reverse=False if finance_col else reverse,
-        )
-    else:
-        quantifier = _normalize_min_score_quantifier(min_score_quantifier)
-        paired.sort(
-            key=lambda pair: _min_score_sort_key(
-                raw_for(pair[0]),
-                score_cols,
-                quantifier,
-            ),
-            reverse=True,
-        )
-    return [pair[0] for pair in paired], [pair[1] for pair in paired]
 
 
 def _sort_table_rows(
@@ -2564,16 +2465,6 @@ def _pos_bar(rows: list[dict], active: str, foot: str, foot_thresholds=None) -> 
     )
 
 
-def _empty_depth_card_stats(meta: dict) -> dict:
-    return {
-        "meta": meta,
-        "avg": None,
-        "counts": {"elite": 0, "good": 0, "ok": 0, "poor": 0},
-        "total": 0,
-        "names": "",
-    }
-
-
 def _depth_card_stats(meta: dict, rows: list[dict], bands: dict) -> dict | None:
     column = meta["column"]
     eligible = [
@@ -2801,16 +2692,16 @@ def save_page_persist(
 
     settings = us.load()
     return {
-        "roles": _as_list(roles),
+        "roles": as_list(roles),
         "combos": normalize_combos(combos),
         "formation": formation or None,
         "role_mode": role_mode or "formations",
-        "set_pieces": _as_list(set_pieces),
+        "set_pieces": as_list(set_pieces),
         "hybrids_only": bool(hybrids_only),
         "pos_match": _normalize_pos_match(pos_match),
         "club_filter": _normalize_club_filter(club_filter),
         "status_filter": _normalize_status_filter(status_filter),
-        "focus_role": _as_list(focus_role),
+        "focus_role": as_list(focus_role),
         "search": (search or "").strip(),
         "max_age": str(max_age or "99"),
         "min_score": _persist_min_score(min_score, settings, min_score_auto),
@@ -2903,11 +2794,11 @@ def hydrate_page_persist(persist, hydrated):
             {"manual": False, "floor": None},
             *(no_update,) * 10,
         )
-    roles = _as_list(persist.get("roles"))
+    roles = as_list(persist.get("roles"))
     combos = normalize_combos(persist.get("combos"))
     mode = persist.get("role_mode") or "formations"
     formation = persist.get("formation") or None
-    set_pieces = _as_list(persist.get("set_pieces"))
+    set_pieces = as_list(persist.get("set_pieces"))
     if "pos_match" in raw:
         pos_match = _normalize_pos_match(persist.get("pos_match"))
     else:
@@ -2915,7 +2806,7 @@ def hydrate_page_persist(persist, hydrated):
     club_filter = _normalize_club_filter(persist.get("club_filter"))
     status_filter = _normalize_status_filter(persist.get("status_filter"))
     hybrids_only = bool(persist.get("hybrids_only", True))
-    focus = _as_list(persist.get("focus_role"))
+    focus = as_list(persist.get("focus_role"))
     phase = persist.get("phase") or "all"
     group = persist.get("group") or "all"
     search = persist.get("search") or ""
@@ -3430,7 +3321,7 @@ def set_group(n_clicks):
     Input("rs-combos", "data"),
 )
 def filter_role_options(phase, group, selected, combos):
-    keep = _as_list(selected)
+    keep = as_list(selected)
     for item in normalize_combos(combos):
         keep.extend((item["ip"], item["oop"]))
     return role_options(phase=phase, group=group, keep=keep) or []
@@ -3446,8 +3337,8 @@ def filter_role_options(phase, group, selected, combos):
 def filter_combo_role_options(group, ip, oop):
     group = group or "all"
     return (
-        role_options(phase="IP", group=group, keep=_as_list(ip)) or [],
-        role_options(phase="OOP", group=group, keep=_as_list(oop)) or [],
+        role_options(phase="IP", group=group, keep=as_list(ip)) or [],
+        role_options(phase="OOP", group=group, keep=as_list(oop)) or [],
     )
 
 
@@ -3456,7 +3347,7 @@ def filter_combo_role_options(group, ip, oop):
     Input("rs-roles", "value"),
 )
 def render_pills(role_ids):
-    return _role_pills(_as_list(role_ids))
+    return _role_pills(as_list(role_ids))
 
 
 @callback(
@@ -3494,7 +3385,7 @@ def add_combo(_clicks, ip, oop, combos, selected, phase, group):
     if any(item["ip"] == pair["ip"] and item["oop"] == pair["oop"] for item in current):
         return current, no_update, no_update, None, None
     current.append(pair)
-    roles = _as_list(selected)
+    roles = as_list(selected)
     for role_id in (pair["ip"], pair["oop"]):
         if role_id not in roles:
             roles.append(role_id)
@@ -3542,7 +3433,7 @@ def remove_role(n_clicks, selected, combos):
     role_id = ctx.triggered_id["role"]
     if role_id == "_":
         return no_update, no_update
-    remaining = [item for item in _as_list(selected) if item != role_id]
+    remaining = [item for item in as_list(selected) if item != role_id]
     kept = [
         item
         for item in normalize_combos(combos)
@@ -3569,7 +3460,7 @@ def add_all_filtered_roles(n_clicks, phase, group, selected):
     ]
     if not matching:
         return no_update
-    current = _as_list(selected)
+    current = as_list(selected)
     # Union: keep any already-selected roles, then append newly matched ones.
     merged = list(dict.fromkeys([*current, *matching]))
     return merged
@@ -3636,8 +3527,8 @@ def focus_view_role(n_clicks, current_focus):
     prevent_initial_call=True,
 )
 def sync_table_sort(set_pieces, prev_pieces):
-    selected_pieces = _as_list(set_pieces)
-    prev = _as_list(prev_pieces)
+    selected_pieces = as_list(set_pieces)
+    prev = as_list(prev_pieces)
     added = [piece for piece in selected_pieces if piece not in prev]
     if added:
         column = set_piece_sort_column(added[-1])
@@ -3789,7 +3680,7 @@ def rescore(parsed, scout_parsed, role_ids, combos, pack_id, settings, current_f
     profiles = us.set_piece_profiles(settings)
     partial_adj = default_partial_adjacency()
     combos = normalize_combos(combos)
-    role_ids = _as_list(role_ids)
+    role_ids = as_list(role_ids)
     needed = list(role_ids)
     for item in combos:
         for role_id in (item["ip"], item["oop"]):
@@ -3974,7 +3865,6 @@ def rescore(parsed, scout_parsed, role_ids, combos, pack_id, settings, current_f
     )
 
 
-
 def _visible_shortlist_cols(
     *,
     settings,
@@ -3987,7 +3877,7 @@ def _visible_shortlist_cols(
     """Return (visible_cols, visible_score_cols, piece_cols)."""
     table_role_cols = _table_role_columns(view_roles, combos, hybrids_only)
     piece_cols = set_piece_columns(set_pieces, us.set_piece_profiles(settings))
-    chosen = set(_as_list(set_pieces))
+    chosen = set(as_list(set_pieces))
     score_cols = [
         profile["score"]
         for profile in us.set_piece_profiles(settings)
@@ -4183,8 +4073,8 @@ def render_shortlist(
     pos_match = _normalize_pos_match(pos_match)
     club_filter = _normalize_club_filter(club_filter)
     status_filter = _normalize_status_filter(status_filter)
-    chosen_pieces = _as_list(set_pieces)
-    marked_keys = set(_as_list(squad_marked))
+    chosen_pieces = as_list(set_pieces)
+    marked_keys = set(as_list(squad_marked))
     combo_by_col = _combo_columns_by_label(combos)
     archetype_keys = _archetype_match_keys(
         payload,
@@ -4634,5 +4524,5 @@ clientside_callback(
     Input("rs-squad-marked", "data"),
 )
 def toggle_clear_marks_btn(marked):
-    return not _as_list(marked)
+    return not as_list(marked)
 

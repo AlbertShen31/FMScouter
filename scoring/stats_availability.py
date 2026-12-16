@@ -74,15 +74,6 @@ def availability_config() -> dict[str, Any]:
     return json.loads(_CONFIG_PATH.read_text(encoding="utf-8"))
 
 
-def universal_metrics(*, group: str | None = None) -> frozenset[str]:
-    cfg = availability_config()["universal_metrics"]
-    if group and is_gk_group(group):
-        return frozenset(cfg["gk"])
-    if group:
-        return frozenset(cfg["outfield"])
-    return frozenset(cfg["outfield"]) | frozenset(cfg["gk"])
-
-
 def unavailable_metrics_for_group(group: str | None) -> frozenset[str]:
     cfg = availability_config()["limited_tracking_unavailable"]
     if is_gk_group(group):
@@ -247,14 +238,6 @@ def _league_probe_avgs(members: list[dict[str, str]]) -> dict[str, float]:
     if total_minutes <= 0:
         return {col: 0.0 for col in rate_cols}
     return {col: val / total_minutes for col, val in weighted.items()}
-
-
-def _league_probe_max_avg(members: list[dict[str, str]]) -> float:
-    """Minutes-weighted max average across probe /90 columns."""
-    avgs = _league_probe_avgs(members)
-    if not avgs:
-        return 0.0
-    return max(avgs.values())
 
 
 def _league_probes_almost_all_near_zero(members: list[dict[str, str]]) -> bool:

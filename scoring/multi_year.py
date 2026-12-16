@@ -292,15 +292,6 @@ def _all_metric_ids() -> list[str]:
     return ids
 
 
-def _stat_maps(
-    year_players: dict[str, dict[str, Any]],
-) -> dict[str, dict[str, float]]:
-    return {
-        y: dict(p.get("stats") or {}) | dict(p.get("set_piece_stats") or {})
-        for y, p in year_players.items()
-    }
-
-
 def _merge_per90(
     metric_id: str,
     year_players: dict[str, dict[str, Any]],

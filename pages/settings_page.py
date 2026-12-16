@@ -8,7 +8,7 @@ from dash import ALL, Input, Output, State, callback, ctx, dcc, html, no_update,
 import dash_bootstrap_components as dbc
 import dash_mantine_components as dmc
 
-from components.player_filters import help_icon
+from components.player_filters import help_card_header, help_icon
 import services.role_config as rc
 import scoring.role_scorer as rs
 from scoring.personality_tiers import tier_defs
@@ -96,12 +96,7 @@ def _card_header(title: str, tip: str | None = None, *, help_id: str | None = No
         "st-help-"
         + title.lower().replace(" & ", "-").replace("&", "and").replace(" ", "-")
     )
-    return dbc.CardHeader(
-        html.Div(
-            [html.Span(title), *help_icon(tip, hid)],
-            className="rs-card-header-title",
-        )
-    )
+    return help_card_header(title, tip, hid)
 
 
 def _section_heading(

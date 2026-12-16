@@ -14,7 +14,6 @@ from contextlib import contextmanager
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, Literal
 
 import pandas as pd
@@ -25,6 +24,27 @@ from services.division_catalog import nation_abbreviation
 Scope = Literal["squad", "all"]
 # Back-compat alias accepted by export_moneyball_csv (treated as "all").
 _LEGACY_FILTERED_SCOPE = "filtered"
+
+
+def coerce_list(value) -> list:
+    """None → []; sequences drop missing items; anything else is a one-item list."""
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple)):
+        return [item for item in value if item is not None]
+    return [value]
+
+
+def fm_paths_label(paths) -> str:
+    """Single path, or ``N saves: a.fm, b.fm`` for a multi-select."""
+    cleaned = [str(path).strip() for path in paths if str(path).strip()]
+    if not cleaned:
+        return ""
+    if len(cleaned) == 1:
+        return cleaned[0]
+    names = [Path(path).name for path in cleaned]
+    return f"{len(cleaned)} saves: " + ", ".join(names)
+
 
 # Prefer the newest edition that has a games folder on disk.
 _FM_GAMES_EDITIONS: tuple[str, ...] = (
@@ -545,12 +565,6 @@ def pick_fm_save_files(
     return []
 
 
-def pick_fm_save_file(initial_dir: str | Path | None = None) -> str | None:
-    """Open a native file dialog for one ``.fm`` save. Returns path or None if cancelled."""
-    files = pick_fm_save_files(initial_dir, multiple=False)
-    return files[0] if files else None
-
-
 def _format_money(amount: float | int | None, *, annual: bool = False) -> str:
     if amount is None:
         return ""
@@ -969,21 +983,6 @@ def clear_preload_cache() -> None:
         _preload_cache = None
 
 
-def _player_filter_snapshot(player: Any) -> SimpleNamespace:
-    """Test helper: lightweight stand-in with the fields live counts need."""
-    return SimpleNamespace(
-        age=getattr(player, "age", None),
-        height_cm=getattr(player, "height_cm", None),
-        club_name=getattr(player, "club_name", None) or "",
-        on_loan=bool(getattr(player, "on_loan", False)),
-        loan_parent_club_name=getattr(player, "loan_parent_club_name", None) or "",
-        club_nation_id=getattr(player, "club_nation_id", None),
-        nation_id=getattr(player, "nation_id", None),
-        natural_positions=tuple(getattr(player, "natural_positions", None) or ()),
-        club_uid=getattr(player, "club_uid", None),
-    )
-
-
 def _preload_cache_key(path: Path) -> tuple[str, int]:
     return str(path.resolve()), int(path.stat().st_mtime_ns)
 
@@ -1029,19 +1028,6 @@ def _export_ready_players(entry: dict[str, Any]) -> bool:
         return False
     sample = players[0]
     return hasattr(sample, "attributes") and hasattr(sample, "uid")
-
-
-def get_preloaded_save(save_path: str) -> dict[str, Any] | None:
-    """Return public preload meta when ``save_path`` matches the in-memory cache."""
-    path = Path(save_path).expanduser()
-    if not path.is_file():
-        return None
-    key = _preload_cache_key(path)
-    with _preload_lock:
-        entry = _preload_cache
-    if not entry or entry.get("key") != key:
-        return None
-    return _preload_public_meta(entry)
 
 
 def preload_save_players(save_path: str) -> dict[str, Any]:
@@ -2487,12 +2473,6 @@ def _staff_preload_public_meta(entry: dict[str, Any]) -> dict[str, Any]:
     meta["ok"] = True
     meta["kind"] = "staff"
     return meta
-
-
-def clear_staff_preload() -> None:
-    global _staff_preload_cache
-    with _staff_preload_lock:
-        _staff_preload_cache = None
 
 
 def preload_save_staff(save_path: str) -> dict[str, Any]:

@@ -213,16 +213,6 @@ def _nation_exact_pairs() -> list[tuple[str, str]]:
     ]
 
 
-def _division_nation_catalog() -> dict[str, str]:
-    """Best-effort division → primary nation map (one nation per division name)."""
-    out: dict[str, str] = {}
-    for division, nation in _nation_exact_pairs():
-        out.setdefault(division, nation)
-    for division in romanian_division_names():
-        out.setdefault(division, ROMANIA_NATION)
-    return out
-
-
 def collect_division_nation_pairs(
     *,
     selected: list[str] | None = None,
@@ -376,31 +366,6 @@ def filter_selectable_full_detail_divisions(
     return collapse_picker_divisions(out)
 
 
-def divisions_for_nation(
-    nation: str,
-    *,
-    selected: list[str] | None = None,
-    include_library: bool = True,
-) -> list[str]:
-    """All known divisions for one nation, highest tier first."""
-    target = normalize_nation_label(nation)
-    if not target:
-        return []
-    nation_pairs = collect_division_nation_pairs(
-        selected=selected,
-        include_library=include_library,
-    )
-    names = sorted(
-        {
-            div
-            for div, nat in nation_pairs
-            if normalize_nation_label(nat) == target
-        },
-        key=lambda div: division_sort_key(div, target),
-    )
-    return names
-
-
 def full_detail_division_options(
     selected: list[str] | None = None,
     *,
@@ -486,32 +451,6 @@ def division_option_values_for_saved(
                 seen.add(value)
                 out.append(value)
     return out
-
-
-def division_values_from_options(options: list[dict] | None) -> list[str]:
-    """Flatten grouped or flat MultiSelect data to division name strings."""
-    values: list[str] = []
-    seen: set[str] = set()
-    for entry in options or []:
-        if not isinstance(entry, dict):
-            continue
-        if "items" in entry:
-            for item in entry.get("items") or []:
-                if isinstance(item, str):
-                    value = decode_division_option_value(item)
-                elif isinstance(item, dict):
-                    value = decode_division_option_value(item.get("value"))
-                else:
-                    value = ""
-                if value and value not in seen:
-                    seen.add(value)
-                    values.append(value)
-            continue
-        value = decode_division_option_value(entry.get("value"))
-        if value and value not in seen:
-            seen.add(value)
-            values.append(value)
-    return values
 
 
 def default_full_detail_divisions() -> list[str]:

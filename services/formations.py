@@ -14,7 +14,6 @@ from scoring.phases import phase_tone
 import config.fm26_role_weight_config as pc
 from config.paths import FORMATIONS_ACTIVE_PATH, FORMATIONS_PACKS_DIR
 from scoring.role_scorer import (
-    FOOT_STRENGTH_NAMES,
     FootStrength,
     canonical_role_ref,
     decode_role_ref,
@@ -201,30 +200,6 @@ def foot_req_options() -> list[dict[str, str]]:
     ]
 
 
-def foot_req_label(value) -> str:
-    """Full strength name for tooltips (empty when no requirement)."""
-    level = foot_req_strength(value)
-    if level is None:
-        return ""
-    return FOOT_STRENGTH_NAMES.get(level) or str(int(level))
-
-
-def foot_req_short_label(value) -> str:
-    """Compact badge text like ``VS`` (empty when no requirement)."""
-    level = foot_req_strength(value)
-    if level is None:
-        return ""
-    abbrev = {
-        FootStrength.VERY_WEAK: "VW",
-        FootStrength.WEAK: "W",
-        FootStrength.REASONABLE: "Rs",
-        FootStrength.FAIRLY_STRONG: "FS",
-        FootStrength.STRONG: "S",
-        FootStrength.VERY_STRONG: "VS",
-    }
-    return abbrev.get(level) or str(int(level))
-
-
 def foot_req_strength(value) -> FootStrength | None:
     """Parse a slot foot gate into a min ``FootStrength``, or ``None`` if none."""
     normalized = _normalize_foot_req(value)
@@ -344,19 +319,6 @@ def combos_from_formation(formation) -> list[dict[str, str]]:
     return normalize_combos(
         [{"ip": slot["ip"], "oop": slot["oop"]} for slot in formation["slots"]]
     )
-
-
-def roles_from_formation(formation) -> list[str]:
-    roles: list[str] = []
-    for item in combos_from_formation(formation):
-        for role_id in (item["ip"], item["oop"]):
-            if role_id not in roles:
-                roles.append(role_id)
-    return roles
-
-
-def filled_count(formation) -> int:
-    return len(combos_from_formation(formation))
 
 
 def _from_file(pack_id: str) -> dict[str, Any] | None:

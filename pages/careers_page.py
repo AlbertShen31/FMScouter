@@ -19,7 +19,7 @@ from dash import (
 import dash_bootstrap_components as dbc
 import dash_mantine_components as dmc
 
-from components.player_filters import help_icon
+from components.player_filters import help_card_header
 from components.scouting_shell import decode_upload, job_busy_overlay
 import services.career_import as career_import
 import services.careers as careers
@@ -35,36 +35,6 @@ PAGE_TIP = (
     "mid/end windows match the calendar. Raw saves are not kept; only compact "
     "player attributes + OVERALL season stats."
 )
-
-
-def _as_list(value) -> list:
-    if value is None:
-        return []
-    if isinstance(value, (list, tuple)):
-        return [v for v in value if v is not None]
-    return [value]
-
-
-def _fm_paths_label(paths: list[str]) -> str:
-    cleaned = [str(p).strip() for p in paths if str(p).strip()]
-    if not cleaned:
-        return ""
-    if len(cleaned) == 1:
-        return cleaned[0]
-    names = [Path(p).name for p in cleaned]
-    return f"{len(cleaned)} saves: " + ", ".join(names)
-
-
-def _card_header(title: str, tip: str, help_id: str) -> dbc.CardHeader:
-    return dbc.CardHeader(
-        html.Div(
-            [
-                html.Span(title),
-                *help_icon(tip, help_id),
-            ],
-            className="rs-card-header-title",
-        )
-    )
 
 
 def _status_alert(message: str, *, color: str = "info") -> dbc.Alert:
@@ -397,7 +367,7 @@ def layout(**_kwargs):
                             dbc.Col(
                                 dbc.Card(
                                     [
-                                        _card_header("1. Career", PAGE_TIP, "cr-tip"),
+                                        help_card_header("1. Career", PAGE_TIP, "cr-tip"),
                                         dbc.CardBody(
                                             [
                                                 html.Label(
@@ -508,7 +478,7 @@ def layout(**_kwargs):
                             dbc.Col(
                                 dbc.Card(
                                     [
-                                        _card_header(
+                                        help_card_header(
                                             "2. Stage files",
                                             "Choose one or more .fm saves (preferred) or "
                                             "Moneyball CSVs, then Stage to extract players "
@@ -601,7 +571,7 @@ def layout(**_kwargs):
                     ),
                     dbc.Card(
                         [
-                            _card_header(
+                            help_card_header(
                                 "3. Staging",
                                 "Usually empty after Stage — files auto-assign to Mid/End. "
                                 "Items remain here only when the target slot is occupied "
@@ -620,7 +590,7 @@ def layout(**_kwargs):
                     ),
                     dbc.Card(
                         [
-                            _card_header(
+                            help_card_header(
                                 "4. Seasons",
                                 "Each season holds at most Mid + End. Occupied slots ask "
                                 "before replace. Switch the active season for this "
@@ -997,7 +967,7 @@ def cr_browse_fm(n_clicks, current_paths, current_path):
     if not n_clicks:
         return no_update, no_update
     seed = ""
-    existing = [str(p).strip() for p in _as_list(current_paths) if str(p).strip()]
+    existing = [str(p).strip() for p in fms.coerce_list(current_paths) if str(p).strip()]
     if existing:
         seed = existing[0]
     elif current_path:
@@ -1005,7 +975,7 @@ def cr_browse_fm(n_clicks, current_paths, current_path):
     picked = fms.pick_fm_save_files(seed or fms.default_save_path(), multiple=True)
     if not picked:
         return no_update, no_update
-    return picked, _fm_paths_label(picked)
+    return picked, fms.fm_paths_label(picked)
 
 
 @callback(
@@ -1202,7 +1172,7 @@ def cr_preview_stage_or_assign(
         )
 
     def _resolve_fm_paths() -> list[str]:
-        paths = [str(p).strip() for p in _as_list(fm_paths) if str(p).strip()]
+        paths = [str(p).strip() for p in fms.coerce_list(fm_paths) if str(p).strip()]
         if paths:
             return paths
         single = str(fm_path or "").strip()
@@ -1213,8 +1183,8 @@ def cr_preview_stage_or_assign(
         return []
 
     def _csv_items() -> list[tuple[str, str]]:
-        contents_list = _as_list(csv_contents)
-        names_list = _as_list(csv_filename)
+        contents_list = fms.coerce_list(csv_contents)
+        names_list = fms.coerce_list(csv_filename)
         items: list[tuple[str, str]] = []
         for idx, contents in enumerate(contents_list):
             name = (

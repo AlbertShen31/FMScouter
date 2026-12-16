@@ -37,6 +37,19 @@ def help_icon(tip: str, help_id: str) -> list:
     ]
 
 
+def help_card_header(title: str, tip: str, help_id: str) -> dbc.CardHeader:
+    """Card header: title plus a hover help icon."""
+    return dbc.CardHeader(
+        html.Div(
+            [
+                html.Span(title),
+                *help_icon(tip, help_id),
+            ],
+            className="rs-card-header-title",
+        )
+    )
+
+
 def _pos_button(
     *,
     prefix: str,

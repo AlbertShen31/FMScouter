@@ -160,30 +160,6 @@ def inverse_transform(value: float, spec: dict[str, Any]) -> float:
     return float(value)
 
 
-def transform_thresholds(
-    thresholds: list[float],
-    metric_id: str,
-    pos_group: str,
-    *,
-    from_level: str,
-    to_level: str,
-) -> list[float]:
-    """Transform four percentile cut-points between detail levels."""
-    from_level = normalize_detail_level(from_level)
-    to_level = normalize_detail_level(to_level)
-    if from_level == to_level:
-        return [float(x) for x in thresholds]
-    ref = benchmark_reference_level()
-    via_ref = [
-        transform_value(t, metric_id, pos_group, from_level=from_level, to_level=ref)
-        for t in thresholds
-    ]
-    return [
-        transform_value(t, metric_id, pos_group, from_level=ref, to_level=to_level)
-        for t in via_ref
-    ]
-
-
 def transform_value(
     value: float,
     metric_id: str,
