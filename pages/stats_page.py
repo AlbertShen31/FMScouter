@@ -90,6 +90,7 @@ from components.scouting_shell import (
     shortlist_busy_overlay,
     unpack_parsed,
     upload_card,
+    workflow_gate,
 )
 from scoring.export_sources import (
     SOURCE_SQUAD,
@@ -1944,6 +1945,14 @@ def layout(**_kwargs):
                 library_page="stats",
                 library_only=True,
                 secondary="scouting",
+                card_id="st-upload-card",
+                class_name="mb-3 rs-section-card rs-next-step",
+            ),
+            workflow_gate(
+                "st-need-export",
+                "Load a saved statistics export",
+                "Choose a squad file above. The shortlist opens after that.",
+                hidden=False,
             ),
             html.Div(
                 [
@@ -2196,6 +2205,20 @@ def layout(**_kwargs):
         ],
         className="rs-page st-page",
     )
+
+
+@callback(
+    Output("st-upload-card", "className"),
+    Output("st-need-export", "hidden"),
+    Input("st-parsed", "data"),
+    Input("st-hydrate-tick", "n_intervals"),
+)
+def reveal_stats_flow(parsed, _tick):
+    has_export = bool(parsed_players(parsed))
+    card = "mb-3 rs-section-card"
+    if not has_export:
+        card += " rs-next-step"
+    return card, has_export
 
 
 @callback(

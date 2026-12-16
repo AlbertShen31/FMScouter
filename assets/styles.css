@@ -1987,6 +1987,32 @@ body[data-theme="light"] #rs-table .dash-spreadsheet-inner th.dash-header[data-d
     color: var(--app-muted);
 }
 
+.rs-gate-link {
+    display: inline-block;
+    margin-top: 10px;
+    color: var(--app-text);
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+html[data-theme="light"] .rs-next-badge,
+body[data-theme="light"] .rs-next-badge {
+    color: #fff;
+}
+
+.rs-gate-link:hover {
+    color: var(--app-text);
+}
+
+.rs-gate-link:focus-visible {
+    outline: 2px solid var(--app-accent);
+    outline-offset: 3px;
+    border-radius: 4px;
+    color: var(--app-text);
+}
+
 .rs-role-toolbar {
     display: flex;
     flex-direction: column;

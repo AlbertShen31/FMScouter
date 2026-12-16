@@ -11,6 +11,7 @@ from components.scouting_shell import (
     parsed_players,
     register_library_select_callbacks,
     upload_card,
+    workflow_gate,
 )
 from scoring import staff_scorer as ss
 from scoring.export_sources import (
@@ -269,38 +270,44 @@ def _browse_panel() -> html.Div:
                 ),
                 header_help_id="ss-upload-help",
                 include_data_rev=True,
+                card_id="ss-upload-card",
+                class_name="mb-3 rs-section-card rs-next-step",
             ),
-            dbc.Card(
-                [
-                    dbc.CardHeader(
-                        html.Div(
+            html.Div(
+                dbc.Card(
+                    [
+                        dbc.CardHeader(
+                            html.Div(
+                                [
+                                    html.Span("2. Staff role"),
+                                    *help_icon(
+                                        "Scores use FM24 Pre-Game Editor role weights "
+                                        "(hidden staff CA / valuation estimate).",
+                                        "ss-browse-role-help",
+                                    ),
+                                ],
+                                className="rs-card-header-title",
+                            )
+                        ),
+                        dbc.CardBody(
                             [
-                                html.Span("2. Staff role"),
-                                *help_icon(
-                                    "Scores use FM24 Pre-Game Editor role weights "
-                                    "(hidden staff CA / valuation estimate).",
-                                    "ss-browse-role-help",
+                                dmc.Select(
+                                    id="ss-browse-role",
+                                    data=_role_options(),
+                                    value=_DEFAULT_ROLE,
+                                    searchable=True,
+                                    clearable=False,
+                                    className="ss-role-select",
+                                    size="sm",
                                 ),
-                            ],
-                            className="rs-card-header-title",
-                        )
-                    ),
-                    dbc.CardBody(
-                        [
-                            dmc.Select(
-                                id="ss-browse-role",
-                                data=_role_options(),
-                                value=_DEFAULT_ROLE,
-                                searchable=True,
-                                clearable=False,
-                                className="ss-role-select",
-                                size="sm",
-                            ),
-                        ]
-                    ),
-                ],
-                id="ss-roles-card",
-                className="mb-3 rs-section-card",
+                            ]
+                        ),
+                    ],
+                    id="ss-roles-card",
+                    className="mb-3 rs-section-card",
+                ),
+                id="ss-roles-wrap",
+                hidden=True,
             ),
             html.Div(
                 [
@@ -386,10 +393,11 @@ def _browse_panel() -> html.Div:
                 id="ss-results",
                 hidden=True,
             ),
-            html.Div(
-                id="ss-need-data",
-                className="rs-need-roles",
-                children="Choose a staff export above to rank roles.",
+            workflow_gate(
+                "ss-need-data",
+                "Load a saved staff export",
+                "Choose club staff or a hiring pool above. The shortlist opens after that.",
+                hidden=False,
             ),
         ],
         id="ss-browse-panel",
@@ -591,6 +599,11 @@ def sync_page_mode(mode):
     Output("ss-results", "hidden"),
     Output("ss-need-data", "hidden"),
     Output("ss-roles-card", "className"),
+    Output("ss-upload-card", "className"),
+    Output("ss-need-data-title", "children"),
+    Output("ss-need-data-copy", "children"),
+    Output("ss-need-data-link", "hidden"),
+    Output("ss-roles-wrap", "hidden"),
     Input("ss-parsed", "data"),
     Input("ss-parsed-scouting", "data"),
     Input("ss-browse-role", "value"),
@@ -599,10 +612,23 @@ def reveal_browse(parsed, scout_parsed, role_id):
     has_data = bool(parsed_players(parsed) or parsed_players(scout_parsed))
     role_ok = bool(role_id)
     show = has_data and role_ok
+    upload_cls = "mb-3 rs-section-card"
     roles_cls = "mb-3 rs-section-card"
-    if has_data and not role_ok:
-        roles_cls += " rs-roles-needed"
-    return (not show), show, roles_cls
+    if not has_data:
+        upload_cls += " rs-next-step"
+        title = "Load a saved staff export"
+        copy = "Choose club staff or a hiring pool above. The shortlist opens after that."
+        link_hidden = False
+    elif not role_ok:
+        roles_cls += " rs-next-step"
+        title = "Choose a staff role"
+        copy = "Pick a role above. The shortlist opens next."
+        link_hidden = True
+    else:
+        title = "Load a saved staff export"
+        copy = "Choose club staff or a hiring pool above. The shortlist opens after that."
+        link_hidden = True
+    return (not show), show, roles_cls, upload_cls, title, copy, link_hidden, not has_data
 
 
 @callback(

@@ -15,6 +15,7 @@ from components.scouting_shell import (
     register_upload_callbacks,
     shortlist_busy_overlay,
     upload_card,
+    workflow_gate,
 )
 from scoring.comparison import money_delta_span
 from scoring.squad_finance import (
@@ -759,6 +760,14 @@ def layout(**_kwargs):
                 header_help_id="sf-help-upload",
                 include_data_rev=False,
                 library_page="squad_finance",
+                card_id="sf-upload-card",
+                class_name="mb-3 rs-section-card rs-next-step",
+            ),
+            workflow_gate(
+                "sf-need-export",
+                "Load a squad export",
+                "Choose a saved file above, or drop a CSV. The wage statement opens after that.",
+                hidden=False,
             ),
             html.Div(
                 [
@@ -1110,6 +1119,20 @@ def layout(**_kwargs):
         fluid=True,
         className="sf-page",
     )
+
+
+@callback(
+    Output("sf-upload-card", "className"),
+    Output("sf-need-export", "hidden"),
+    Input("sf-parsed", "data"),
+    Input("sf-hydrate-tick", "n_intervals"),
+)
+def reveal_finance_flow(parsed, _tick):
+    has_export = bool(parsed_players(parsed))
+    card = "mb-3 rs-section-card"
+    if not has_export:
+        card += " rs-next-step"
+    return card, has_export
 
 
 @callback(
