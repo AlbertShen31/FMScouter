@@ -20,7 +20,7 @@ Workflow gates:
 
 - Stats: pass ``reveal_ids=["st-main"]`` so upload unhides the shortlist.
 - Role scores: leave ``reveal_ids`` empty; page-owned ``reveal_workflow`` still
-  gates setup vs results after roles are scored.
+  gates setup vs results. ``rs-next-step`` marks the blocking step.
 """
 from __future__ import annotations
 
@@ -470,6 +470,32 @@ def _upload_slot(
     return html.Div(children, className="rs-upload-slot")
 
 
+def workflow_gate(
+    gate_id: str,
+    title: str,
+    copy: str,
+    *,
+    link_href: str = "/uploads",
+    link_label: str = "Open Uploads",
+    hidden: bool = True,
+) -> html.Div:
+    """Centered note for the current workflow step, with a link to add exports."""
+    return html.Div(
+        [
+            html.Div(title, id=f"{gate_id}-title", className="rs-gate-title"),
+            html.P(copy, id=f"{gate_id}-copy", className="rs-gate-copy"),
+            html.Div(
+                dcc.Link(link_label, href=link_href, className="rs-gate-link"),
+                id=f"{gate_id}-link",
+            ),
+        ],
+        id=gate_id,
+        className="rs-gate",
+        hidden=hidden,
+        **{"aria-live": "polite"},
+    )
+
+
 def upload_card(
     prefix: str,
     title: str,
@@ -479,6 +505,7 @@ def upload_card(
     header_tip: str | None = None,
     header_help_id: str | None = None,
     class_name: str = "mb-3 rs-section-card",
+    card_id: str | None = None,
     include_data_rev: bool = True,
     secondary: SecondaryKind | None | object = ...,
     include_historical: bool | None = None,
@@ -637,17 +664,21 @@ def upload_card(
     else:
         library_tip = None
     combined_tip = " ".join(part for part in (header_tip, library_tip) if part)
+    title_children: list = [
+        html.Span(title),
+        html.Span("Next", className="rs-next-badge"),
+    ]
     if combined_tip:
         hid = header_help_id or f"{prefix}-help-upload"
-        card_title = html.Div(
-            [html.Span(title), *help_icon(combined_tip, hid)],
-            className="rs-card-header-title",
-        )
-    else:
-        card_title = title
+        title_children.extend(help_icon(combined_tip, hid))
+    card_title = html.Div(title_children, className="rs-card-header-title")
+    card_kwargs: dict = {}
+    if card_id:
+        card_kwargs["id"] = card_id
     return dbc.Card(
         [dbc.CardHeader(card_title), dbc.CardBody(body_children)],
         className=class_name,
+        **card_kwargs,
     )
 
 

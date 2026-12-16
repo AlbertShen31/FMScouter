@@ -33,6 +33,7 @@ from components.scouting_shell import (
     shortlist_busy_overlay,
     unpack_parsed,
     upload_card,
+    workflow_gate,
 )
 from scoring.comparison import score_display
 from scoring.export_sources import (
@@ -1179,6 +1180,8 @@ def layout():
             library_page="role_scores",
             library_only=True,
             secondary="scouting",
+            card_id="rs-upload-card",
+            class_name="mb-3 rs-section-card rs-next-step",
         ),
         html.Div(
             [
@@ -1358,16 +1361,11 @@ def layout():
             id="rs-setup-wrap",
             hidden=True,
         ),
-        html.Div(
-            [
-                html.Div(
-                    "Choose at least one scored role",
-                    className="rs-gate-title",
-                ),
-            ],
-            id="rs-need-roles",
-            className="rs-gate",
-            hidden=True,
+        workflow_gate(
+            "rs-need-roles",
+            "Load a saved export",
+            "Choose a squad file above. Scored roles and the shortlist open after that.",
+            hidden=False,
         ),
         html.Div(
             [
@@ -3071,9 +3069,33 @@ def _workflow_visibility(parsed, payload):
     )
     setup_hidden = not has_csv
     results_hidden = not has_scores
-    placeholder_hidden = not (has_csv and not has_scores)
-    roles_class = "mb-3 rs-next-step" if has_csv and not has_scores else "mb-3"
-    return setup_hidden, results_hidden, placeholder_hidden, roles_class
+    upload_class = "mb-3 rs-section-card"
+    roles_class = "mb-3 rs-section-card"
+    if not has_csv:
+        upload_class += " rs-next-step"
+        title = "Load a saved export"
+        copy = "Choose a squad file above. Scored roles and the shortlist open after that."
+        link_hidden = False
+    elif not has_scores:
+        roles_class += " rs-next-step"
+        title = "Choose at least one scored role"
+        copy = "Pick a formation or roles above. The shortlist opens next."
+        link_hidden = True
+    else:
+        title = "Load a saved export"
+        copy = "Choose a squad file above. Scored roles and the shortlist open after that."
+        link_hidden = True
+    gate_hidden = has_scores
+    return (
+        setup_hidden,
+        results_hidden,
+        gate_hidden,
+        roles_class,
+        upload_class,
+        title,
+        copy,
+        link_hidden,
+    )
 
 
 @callback(
@@ -3081,6 +3103,10 @@ def _workflow_visibility(parsed, payload):
     Output("rs-results-wrap", "hidden"),
     Output("rs-need-roles", "hidden"),
     Output("rs-roles-card", "className"),
+    Output("rs-upload-card", "className"),
+    Output("rs-need-roles-title", "children"),
+    Output("rs-need-roles-copy", "children"),
+    Output("rs-need-roles-link", "hidden"),
     Input("rs-parsed", "data"),
     Input("rs-rows", "data"),
 )
