@@ -39,6 +39,8 @@ KIND_MULTI_YEAR = "multi_year"
 YEAR_KEYS = ("1", "2", "3")
 DEFAULT_YEAR_WEIGHTS = {"1": 0.5, "2": 0.75, "3": 1.0}
 EXPORT_SOURCE_FMSAVE = "fmsave"
+EXPORT_MODE_MONEYBALL = "moneyball"
+EXPORT_MODE_RAW = "raw"
 
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
 
@@ -61,6 +63,39 @@ def is_fmsave_export(entry: dict[str, Any] | None) -> bool:
         if name.casefold().startswith("fmsave_"):
             return True
     return False
+
+
+def is_raw_fmsave_export(entry: dict[str, Any] | None) -> bool:
+    """True for Save-export CSVs written in raw (non-Moneyball) mode."""
+    if not entry:
+        return False
+    mode = str(entry.get("export_mode") or "").strip().casefold()
+    if mode == EXPORT_MODE_RAW:
+        return True
+    for key in ("original_name", "display_name", "stored_name"):
+        name = Path(str(entry.get(key) or "")).name
+        if key == "stored_name" and "_" in name:
+            name = name.split("_", 1)[1]
+        if name.casefold().startswith("fmsave_raw_"):
+            return True
+    return False
+
+
+def restrict_eligibility_for_raw_export(eligibility: dict[str, Any]) -> dict[str, Any]:
+    """Drop Moneyball-only consumers that mis-read raw wages/dates/formatting."""
+    elig = dict(eligibility or {})
+    notes = list(elig.get("notes") or [])
+    note = (
+        "Raw save export: Squad finance disabled "
+        "(weekly wages / non-Moneyball values)"
+    )
+    if note not in notes:
+        notes.append(note)
+    elig["notes"] = notes
+    elig["squad_finance"] = False
+    pages = [p for p in (elig.get("pages") or []) if p != "squad_finance"]
+    elig["pages"] = pages
+    return elig
 
 
 def ensure_dirs() -> None:
@@ -218,6 +253,9 @@ def has_shortlist_finance(file_id: str | None) -> bool:
         return False
     entry = get_file(fid)
     if not entry:
+        return False
+    if is_raw_fmsave_export(entry):
+        # Raw wages/values are not Moneyball-shaped; avoid 52× annual mis-reads.
         return False
     if is_multi_year(entry):
         return any(
@@ -808,6 +846,7 @@ def save_upload(
     text: str,
     *,
     export_source: str | None = None,
+    export_mode: str | None = None,
     eligibility: dict[str, Any] | None = None,
     player_count: int | None = None,
     precompute: bool | Literal["async"] = True,
@@ -837,6 +876,9 @@ def save_upload(
         elig = eligibility
     else:
         elig = classify_eligibility(text)
+    mode = str(export_mode or "").strip().casefold() or None
+    if mode == EXPORT_MODE_RAW:
+        elig = restrict_eligibility_for_raw_export(elig)
     original = Path(filename or "export.csv").name
     safe = _safe_filename(original)
     file_id = uuid.uuid4().hex[:12]
@@ -846,6 +888,9 @@ def save_upload(
     source = str(export_source or "").strip()
     if not source and original.casefold().startswith("fmsave_"):
         source = EXPORT_SOURCE_FMSAVE
+    if mode is None and original.casefold().startswith("fmsave_raw_"):
+        mode = EXPORT_MODE_RAW
+        elig = restrict_eligibility_for_raw_export(elig)
     counted = player_count
     if counted is None:
         counted = count_csv_players(text)
@@ -880,6 +925,8 @@ def save_upload(
     }
     if source:
         entry["export_source"] = source
+    if mode:
+        entry["export_mode"] = mode
 
     do_precompute = precompute is True
     do_async = precompute == "async"

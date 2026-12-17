@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+import services.export_library as lib
 import services.fmsave_export as fms
 from tests.test_fmsave_season_columns import _sample_stats
 
@@ -74,10 +75,38 @@ def test_identity_and_finance_raw_skip_moneyball_formatting(monkeypatch):
     assert "D (" not in identity["Position"]
 
     finance = fms._finance_columns(player, mode="raw")
-    assert finance["Salary"] == "10000"
+    assert finance["Salary"] == "10000 p/w"
     assert finance["Transfer Value"] == "2500000"
     assert finance["Expires"] == "2030-06-30"
     assert finance["Minimum Fee Release Clause"] == ""
+
+
+def test_raw_upload_excludes_squad_finance(tmp_path, monkeypatch):
+    monkeypatch.setattr(lib, "UPLOADS_DIR", tmp_path)
+    monkeypatch.setattr(lib, "UPLOADS_INDEX_PATH", tmp_path / "index.json")
+    (tmp_path / "index.json").write_text("[]", encoding="utf-8")
+
+    csv_text = (
+        "Player;Age;Club;Position;Best Pos;Salary;Appearance Fee;"
+        "Unused Substitute Fee;Minutes;Goals\n"
+        "Ada;20;FC;ST;ST;10000 p/w;100;50;900;5\n"
+    )
+    elig = lib.classify_eligibility(csv_text)
+    assert elig["squad_finance"] is True
+    entry = lib.save_upload(
+        "fmsave_raw_squad_test.csv",
+        csv_text,
+        export_source=lib.EXPORT_SOURCE_FMSAVE,
+        export_mode=lib.EXPORT_MODE_RAW,
+        eligibility=elig,
+        player_count=1,
+        precompute=False,
+    )
+    assert entry["export_mode"] == "raw"
+    assert entry["squad_finance"] is False
+    assert "squad_finance" not in (entry.get("pages") or [])
+    assert lib.is_raw_fmsave_export(entry) is True
+    assert lib.has_shortlist_finance(entry["id"]) is False
 
 
 def test_export_filename_raw_prefix():

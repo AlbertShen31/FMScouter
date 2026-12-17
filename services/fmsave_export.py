@@ -1822,9 +1822,11 @@ def _finance_columns(
     contract = player.contract
     if mode == "raw":
         # Plain weekly wage / transfer value; skip Moneyball $K/$M + clause mapping.
+        # Keep an explicit p/w marker so accidental Moneyball consumers do not
+        # treat the number as annual.
         if contract is not None:
             if contract.wage is not None:
-                out["Salary"] = _num(contract.wage)
+                out["Salary"] = f"{_num(contract.wage)} p/w"
             if contract.end is not None:
                 out["Expires"] = contract.end.isoformat()
         if player.transfer_value is not None:
@@ -2334,6 +2336,10 @@ def export_moneyball_csv(
     csv_text = buffer.getvalue()
 
     eligibility = classify_eligibility(csv_text)
+    if mode_key == "raw":
+        from services.export_library import restrict_eligibility_for_raw_export
+
+        eligibility = restrict_eligibility_for_raw_export(eligibility)
     elapsed_ms = int((time.perf_counter() - started) * 1000)
     mapped = [c for c in columns if c not in BLANK_COLUMNS]
     meta: dict[str, Any] = {

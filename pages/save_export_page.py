@@ -1088,6 +1088,7 @@ def sx_generate(
                     filename,
                     csv_text,
                     export_source=lib.EXPORT_SOURCE_FMSAVE,
+                    export_mode=meta.get("mode") if not staff else None,
                     eligibility=meta.get("eligibility"),
                     player_count=meta.get("row_count"),
                     # Raw exports keep Moneyball headers but not Moneyball value
@@ -1104,7 +1105,7 @@ def sx_generate(
                     uploads_note = (
                         f"Saved to Uploads as “{entry.get('display_name')}” "
                         f"(id={entry.get('id')}; pages: {pages}). "
-                        "Raw export — scoring precompute skipped."
+                        "Raw export — Squad finance excluded; scoring precompute skipped."
                     )
                 else:
                     uploads_note = (
