@@ -22,6 +22,9 @@ from config.paths import COMPETITION_NAMES_PATH, NATION_NAMES_PATH
 from services.division_catalog import nation_abbreviation
 
 Scope = Literal["squad", "all"]
+# Moneyball = full formatting + division resolution + history fallback.
+# Raw = identity/attrs/stats with only basic derived fields; skips heavy normalization.
+ExportMode = Literal["moneyball", "raw"]
 # Back-compat alias accepted by export_moneyball_csv (treated as "all").
 _LEGACY_FILTERED_SCOPE = "filtered"
 
@@ -962,6 +965,13 @@ def _filters_active(filters: dict[str, Any] | None) -> bool:
     return False
 
 
+def _normalize_export_mode(mode: str | None) -> ExportMode:
+    raw = str(mode or "").strip().casefold()
+    if raw in {"raw", "basic", "raw_data", "raw-data", "stats"}:
+        return "raw"
+    return "moneyball"
+
+
 def _normalize_scope(scope: str) -> Scope:
     if scope == _LEGACY_FILTERED_SCOPE:
         return "all"
@@ -1193,12 +1203,18 @@ def _export_filename(
     scope_key: str,
     save_path: Path,
     game_date: date | None,
+    *,
+    mode: ExportMode = "moneyball",
 ) -> str:
     """Uploads/download name: ``fmsave_{scope}_{stem}_{YYYY-MM}.csv`` when dated."""
     stem = save_path.stem or "export"
+    mode_bit = "raw_" if mode == "raw" else ""
     if game_date is not None:
-        return f"fmsave_{scope_key}_{stem}_{game_date.year:04d}-{game_date.month:02d}.csv"
-    return f"fmsave_{scope_key}_{stem}.csv"
+        return (
+            f"fmsave_{mode_bit}{scope_key}_{stem}_"
+            f"{game_date.year:04d}-{game_date.month:02d}.csv"
+        )
+    return f"fmsave_{mode_bit}{scope_key}_{stem}.csv"
 
 
 def _pick_season_row(
@@ -1512,7 +1528,20 @@ def _build_club_divisions(
     return club_division
 
 
-def _season_columns(stats: Any | None) -> dict[str, str]:
+def _per90_from_total(total: Any, minutes: int) -> float | None:
+    if minutes <= 0 or total is None:
+        return None
+    try:
+        return (float(total) * 90.0) / minutes
+    except (TypeError, ValueError):
+        return None
+
+
+def _season_columns(
+    stats: Any | None,
+    *,
+    mode: ExportMode = "moneyball",
+) -> dict[str, str]:
     empty = {
         "Appearances": "",
         "Minutes": "",
@@ -1580,14 +1609,127 @@ def _season_columns(stats: Any | None) -> dict[str, str]:
         return empty
 
     apps = int(stats.starts or 0) + int(stats.substitute_appearances or 0)
-    fouls_90 = None
     minutes = int(stats.minutes or 0)
-    if minutes > 0 and stats.fouls_made is not None:
-        fouls_90 = (float(stats.fouls_made) * 90.0) / minutes
 
     xg_op = None
     if stats.goals is not None and stats.expected_goals is not None:
         xg_op = float(stats.goals) - float(stats.expected_goals)
+
+    # Raw mode: keep counting totals from the save and only derive apps / xG-OP /
+    # simple per-90 from totals. Skip Moneyball percentage formatting and
+    # precomputed advanced rate fields that are not basic totals÷minutes.
+    if mode == "raw":
+        return {
+            "Appearances": _num(apps),
+            "Minutes": _num(stats.minutes),
+            "Goals": _num(stats.goals),
+            "Goals per 90 minutes": _num(
+                _per90_from_total(stats.goals, minutes), digits=3
+            ),
+            "Assists": _num(stats.assists),
+            "Asts/90": _num(_per90_from_total(stats.assists, minutes), digits=3),
+            "xG": _num(stats.expected_goals, digits=2),
+            "xG/90": _num(
+                _per90_from_total(stats.expected_goals, minutes), digits=3
+            ),
+            "xG-OP": _num(xg_op, digits=2),
+            "NP-xG": _num(stats.non_penalty_expected_goals, digits=2),
+            "NP-xG/90": _num(
+                _per90_from_total(stats.non_penalty_expected_goals, minutes),
+                digits=3,
+            ),
+            "xA": _num(stats.expected_assists, digits=2),
+            "xA/90": _num(
+                _per90_from_total(stats.expected_assists, minutes), digits=3
+            ),
+            "Shots": _num(stats.shots),
+            "Shot/90": _num(_per90_from_total(stats.shots, minutes), digits=3),
+            "Shots on Target": _num(stats.shots_on_target),
+            "SOT/90": _num(
+                _per90_from_total(stats.shots_on_target, minutes), digits=3
+            ),
+            "Conv %": "",
+            "Key Passes": _num(stats.key_passes),
+            "Key Passes per 90": _num(
+                _per90_from_total(stats.key_passes, minutes), digits=3
+            ),
+            "Dribbles": _num(stats.dribbles),
+            "Dribbles per 90": _num(
+                _per90_from_total(stats.dribbles, minutes), digits=3
+            ),
+            "Passes Attempted": _num(stats.passes_attempted),
+            "Passes Attempted per 90": _num(
+                _per90_from_total(stats.passes_attempted, minutes), digits=3
+            ),
+            "Pass Completion Ratio": "",
+            "Progressive Passes per 90": _num(
+                _per90_from_total(stats.progressive_passes, minutes), digits=3
+            ),
+            "PsP": _num(stats.progressive_passes),
+            "Possession Won per 90": "",
+            "Possession Lost per 90": "",
+            "Interceptions": _num(stats.interceptions),
+            "Interceptions per 90": _num(
+                _per90_from_total(stats.interceptions, minutes), digits=3
+            ),
+            "Clearances": _num(stats.clearances),
+            "Clearances per 90": _num(
+                _per90_from_total(stats.clearances, minutes), digits=3
+            ),
+            "Blk": _num(stats.blocks),
+            "Blk/90": _num(_per90_from_total(stats.blocks, minutes), digits=3),
+            "Headers Won": _num(stats.headers_won),
+            "Headers Won per 90": _num(
+                _per90_from_total(stats.headers_won, minutes), digits=3
+            ),
+            "Headers Attempted": _num(stats.aerial_challenges_attempted),
+            "Headers Attempted per 90": _num(
+                _per90_from_total(stats.aerial_challenges_attempted, minutes),
+                digits=3,
+            ),
+            "Headers Won Percentage": "",
+            "Tackles Attempted": _num(stats.tackles_attempted),
+            "Tackles Completed": _num(stats.tackles_completed),
+            "Tackles Completed per 90": _num(
+                _per90_from_total(stats.tackles_completed, minutes), digits=3
+            ),
+            "Tackle Completion Percentage": "",
+            "Pressures Completed": _num(stats.pressures_completed),
+            "Pressures Completed per 90": _num(
+                _per90_from_total(stats.pressures_completed, minutes), digits=3
+            ),
+            "Pressures Attempted": _num(stats.pressures_attempted),
+            "Pressures Attempted per 90": _num(
+                _per90_from_total(stats.pressures_attempted, minutes), digits=3
+            ),
+            "Crosses Completed": _num(stats.crosses_completed),
+            "Open Play Crosses Completed": _num(stats.open_play_crosses_completed),
+            "OP Cr C/90": _num(
+                _per90_from_total(stats.open_play_crosses_completed, minutes),
+                digits=3,
+            ),
+            "Sprints": _num(stats.high_intensity_sprints),
+            "Sprints per 90": _num(
+                _per90_from_total(stats.high_intensity_sprints, minutes), digits=3
+            ),
+            "Goals Allowed": _num(stats.goals_allowed),
+            "xGP": _num(stats.expected_goals_prevented, digits=2),
+            "xGP/90": _num(
+                _per90_from_total(stats.expected_goals_prevented, minutes),
+                digits=3,
+            ),
+            "Rating": _num(stats.average_rating, digits=2),
+            "Yellow Cards": _num(stats.yellow_cards),
+            "Red Cards": _num(stats.red_cards),
+            "Fouls Made": _num(stats.fouls_made),
+            "Fouls Made per 90": _num(
+                _per90_from_total(stats.fouls_made, minutes), digits=3
+            ),
+        }
+
+    fouls_90 = None
+    if minutes > 0 and stats.fouls_made is not None:
+        fouls_90 = (float(stats.fouls_made) * 90.0) / minutes
 
     return {
         "Appearances": _num(apps),
@@ -1656,7 +1798,11 @@ def _season_columns(stats: Any | None) -> dict[str, str]:
     }
 
 
-def _finance_columns(player: Any) -> dict[str, str]:
+def _finance_columns(
+    player: Any,
+    *,
+    mode: ExportMode = "moneyball",
+) -> dict[str, str]:
     out: dict[str, str] = {
         "Salary": "",
         "Appearance Fee": "",
@@ -1674,6 +1820,17 @@ def _finance_columns(player: Any) -> dict[str, str]:
         "Top Division Relegation Salary Drop": "",
     }
     contract = player.contract
+    if mode == "raw":
+        # Plain weekly wage / transfer value; skip Moneyball $K/$M + clause mapping.
+        if contract is not None:
+            if contract.wage is not None:
+                out["Salary"] = _num(contract.wage)
+            if contract.end is not None:
+                out["Expires"] = contract.end.isoformat()
+        if player.transfer_value is not None:
+            out["Transfer Value"] = _num(player.transfer_value)
+        return out
+
     if contract is not None:
         if contract.wage is not None:
             out["Salary"] = _format_money(float(contract.wage) * 52.0, annual=True)
@@ -1696,9 +1853,63 @@ def _finance_columns(player: Any) -> dict[str, str]:
     return out
 
 
-def _identity_columns(player: Any, *, division: str = "") -> dict[str, str]:
+def _raw_position_codes(codes: tuple[str, ...] | list[str] | None) -> str:
+    """Comma-separated FM codes without Moneyball stem/side merging."""
+    merged = _merge_position_codes(codes)
+    return ", ".join(merged)
+
+
+def _identity_columns(
+    player: Any,
+    *,
+    division: str = "",
+    mode: ExportMode = "moneyball",
+) -> dict[str, str]:
     ability = getattr(player, "ability", None)
     reputation = getattr(player, "reputation", None)
+    if mode == "raw":
+        natural = _merge_position_codes(player.natural_positions)
+        based_raw = getattr(player, "club_fa_nation_id", None)
+        if based_raw is None:
+            based_raw = getattr(player, "club_nation_id", None)
+        return {
+            "Player": player.name or "",
+            "Unique ID": "" if player.unique_id is None else str(player.unique_id),
+            "Age": "" if player.age is None else str(player.age),
+            "Club": str(getattr(player, "club_name", None) or "").strip(),
+            "Division": "",
+            "Nation": _nation_code(getattr(player, "nation_id", None)),
+            "Based In": _nation_code(based_raw),
+            "2nd Nat": _second_nation_codes(getattr(player, "second_nation_ids", None)),
+            "Best Pos": natural[0] if natural else "",
+            "Position": ", ".join(
+                _merge_position_codes(
+                    player.natural_positions,
+                    player.accomplished_positions,
+                )
+            ),
+            "Sec. Position": _raw_position_codes(player.accomplished_positions),
+            "Height": "" if player.height_cm is None else str(int(player.height_cm)),
+            "Left Foot": "" if player.left_foot is None else str(int(player.left_foot)),
+            "Right Foot": (
+                "" if player.right_foot is None else str(int(player.right_foot))
+            ),
+            "Ability": (
+                "" if ability is None or ability.current is None else str(ability.current)
+            ),
+            "Potential": (
+                ""
+                if ability is None or ability.potential is None
+                else str(ability.potential)
+            ),
+            "World Reputation": (
+                ""
+                if reputation is None or getattr(reputation, "world", None) is None
+                else str(reputation.world)
+            ),
+            **{col: "" for col in BLANK_COLUMNS},
+        }
+
     based_in = _nation_display_name(getattr(player, "club_fa_nation_id", None))
     if not based_in:
         based_in = _nation_display_name(getattr(player, "club_nation_id", None))
@@ -1750,12 +1961,13 @@ def _player_row(
     season: Any | None,
     *,
     division: str = "",
+    mode: ExportMode = "moneyball",
 ) -> dict[str, str]:
     row: dict[str, str] = {}
-    row.update(_identity_columns(player, division=division))
+    row.update(_identity_columns(player, division=division, mode=mode))
     row.update(_attribute_columns(player))
-    row.update(_finance_columns(player))
-    row.update(_season_columns(season))
+    row.update(_finance_columns(player, mode=mode))
+    row.update(_season_columns(season, mode=mode))
     return row
 
 
@@ -1929,8 +2141,14 @@ def export_moneyball_csv(
     *,
     scope: str = "squad",
     filters: dict[str, Any] | None = None,
+    mode: str = "moneyball",
 ) -> tuple[str, dict[str, Any]]:
-    """Return ``(csv_text, meta)`` with Moneyball headers (``;`` delimiter)."""
+    """Return ``(csv_text, meta)`` with Moneyball headers (``;`` delimiter).
+
+    ``mode="raw"`` skips division resolution, season-history fallback, and
+    Moneyball value formatting — identity, attributes, and season totals with
+    only basic derived rates (apps, totals÷minutes, xG-OP).
+    """
     import fmsave
     from fmsave.models.season_stats import SeasonStatsKind
     from services.export_library import classify_eligibility
@@ -1940,6 +2158,7 @@ def export_moneyball_csv(
         raise FileNotFoundError(f"Save file not found: {path}")
 
     scope_key = _normalize_scope(scope)
+    mode_key = _normalize_export_mode(mode)
     prepared = prepare_filters(filters)
     started = time.perf_counter()
     rows: list[dict[str, str]] = []
@@ -2000,16 +2219,18 @@ def export_moneyball_csv(
                     player_list = list(players)
 
             uid_set = frozenset(p.uid for p in player_list)
-            club_uid_set = {
-                int(p.club_uid)
-                for p in player_list
-                if getattr(p, "club_uid", None) is not None
-            }
-            compute_progress.update(phase="Resolving divisions…")
-            club_divisions = _build_club_divisions(
-                career_save,
-                club_uid_set if club_uid_set else set(),
-            )
+            club_divisions: dict[int, str] = {}
+            if mode_key == "moneyball":
+                club_uid_set = {
+                    int(p.club_uid)
+                    for p in player_list
+                    if getattr(p, "club_uid", None) is not None
+                }
+                compute_progress.update(phase="Resolving divisions…")
+                club_divisions = _build_club_divisions(
+                    career_save,
+                    club_uid_set if club_uid_set else set(),
+                )
 
             compute_progress.update(
                 phase="Loading season stats…",
@@ -2030,34 +2251,35 @@ def export_moneyball_csv(
                 season_by_uid = {}
 
             history_by_uid: dict[int, list[Any]] = {}
-            need_history_uids = {
-                player.uid
-                for player in player_list
-                if not _season_has_minutes(
-                    _pick_season_row(
-                        season_by_uid.get(player.uid, []),
-                        club_uid=player.club_uid,
-                    )
-                )
-            }
-            if need_history_uids:
-                need_history_uids_frozen = frozenset(need_history_uids)
-                compute_progress.update(
-                    phase="Loading season history…",
-                    done=0,
-                    total=len(need_history_uids_frozen),
-                )
-                try:
-                    for record in career_save.player_season_history().where(
-                        kind=SeasonStatsKind.OVERALL
-                    ):
-                        if record.player_uid not in need_history_uids_frozen:
-                            continue
-                        history_by_uid.setdefault(record.player_uid, []).append(
-                            record
+            if mode_key == "moneyball":
+                need_history_uids = {
+                    player.uid
+                    for player in player_list
+                    if not _season_has_minutes(
+                        _pick_season_row(
+                            season_by_uid.get(player.uid, []),
+                            club_uid=player.club_uid,
                         )
-                except (fmsave.ReaderCheckError, fmsave.UnsupportedGameError):
-                    history_by_uid = {}
+                    )
+                }
+                if need_history_uids:
+                    need_history_uids_frozen = frozenset(need_history_uids)
+                    compute_progress.update(
+                        phase="Loading season history…",
+                        done=0,
+                        total=len(need_history_uids_frozen),
+                    )
+                    try:
+                        for record in career_save.player_season_history().where(
+                            kind=SeasonStatsKind.OVERALL
+                        ):
+                            if record.player_uid not in need_history_uids_frozen:
+                                continue
+                            history_by_uid.setdefault(record.player_uid, []).append(
+                                record
+                            )
+                    except (fmsave.ReaderCheckError, fmsave.UnsupportedGameError):
+                        history_by_uid = {}
 
             total_players = len(player_list)
             step = 1 if total_players <= 200 else max(1, total_players // 40)
@@ -2071,7 +2293,7 @@ def export_moneyball_csv(
                     season_by_uid.get(player.uid, []),
                     club_uid=player.club_uid,
                 )
-                if not _season_has_minutes(season):
+                if mode_key == "moneyball" and not _season_has_minutes(season):
                     season = (
                         _pick_history_row(
                             history_by_uid.get(player.uid, []),
@@ -2080,13 +2302,14 @@ def export_moneyball_csv(
                         or season
                     )
                 division = ""
-                if player.club_uid is not None:
+                if mode_key == "moneyball" and player.club_uid is not None:
                     division = club_divisions.get(int(player.club_uid), "")
                 rows.append(
                     _player_row(
                         player,
                         season,
                         division=division,
+                        mode=mode_key,
                     )
                 )
                 if (
@@ -2118,6 +2341,7 @@ def export_moneyball_csv(
         "column_count": len(columns),
         "elapsed_ms": elapsed_ms,
         "scope": scope_key,
+        "mode": mode_key,
         "filters_active": _filters_active(prepared),
         "players_from_preload": players_from_preload,
         "save_path": str(path),
@@ -2128,7 +2352,7 @@ def export_moneyball_csv(
         "eligibility": eligibility,
         "mapped_columns": mapped,
         "blank_columns": list(BLANK_COLUMNS),
-        "filename": _export_filename(scope_key, path, game_date),
+        "filename": _export_filename(scope_key, path, game_date, mode=mode_key),
     }
     return csv_text, meta
 
