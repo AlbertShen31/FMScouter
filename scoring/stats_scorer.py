@@ -248,13 +248,21 @@ def default_minutes_required() -> int:
 
 
 def classify_best_pos(best_pos: str, position: str = "") -> str:
-    """Map Best Pos / Position text to gk / def / mid / fwd."""
+    """Map Best Pos / Position text to gk / def / mid / fwd.
+
+    Accepts Moneyball labels (``D (C)``, ``AM (L)``) and raw fmsave codes
+    (``DC``, ``AML``, ``STC``) so Save-export raw files use the same cohorts.
+    """
     text = f"{best_pos or ''} {position or ''}".upper()
     if re.search(r"\bGK\b", text):
         return "gk"
-    if re.search(r"\b(ST|CF|SC)\b", text) or re.search(r"\bAM\s*\(\s*[LR]\s*\)", text):
+    if re.search(r"\b(STC|ST|CF|SC|AML|AMR)\b", text) or re.search(
+        r"\bAM\s*\(\s*[LR]\s*\)", text
+    ):
         return "fwd"
-    if re.search(r"\b(WB|FB)\b", text) or re.search(r"\bD\b", text):
+    if re.search(r"\b(WBL|WBR|WB|FB|DC|DL|DR)\b", text) or re.search(
+        r"\bD\b", text
+    ):
         return "def"
     if re.search(r"\b(DM|MC|MR|ML|AMC|AM)\b", text) or re.search(
         r"\bM\s*\(|\bAM\s*\(\s*C\s*\)", text

@@ -811,15 +811,46 @@ def to_int(value: Any) -> int:
         return 0
 
 
+# Raw Save export keeps fmsave codes (``DC``, ``AML``). Moneyball labels are
+# ``D (C)``, ``AM (L)``. Both must become the same stem + side.
+_FM_POS_CODES: dict[str, tuple[str, str]] = {
+    "GK": ("GK", ""),
+    "SW": ("SW", ""),
+    "DL": ("D", "L"),
+    "DC": ("D", "C"),
+    "DR": ("D", "R"),
+    "WBL": ("WB", "L"),
+    "WBR": ("WB", "R"),
+    "DM": ("DM", ""),
+    "ML": ("M", "L"),
+    "MC": ("M", "C"),
+    "MR": ("M", "R"),
+    "AML": ("AM", "L"),
+    "AMC": ("AM", "C"),
+    "AMR": ("AM", "R"),
+    "STC": ("ST", "C"),
+}
+
+
 def parse_positions(position_str: str) -> list[dict[str, str]]:
     if not position_str or position_str == "-":
         return []
     parsed = []
     for group in [g.strip() for g in position_str.split(",")]:
+        if not group:
+            continue
         parts = group.split("(")
         positions = [p.strip() for p in parts[0].split("/") if p.strip()]
-        area = parts[1].strip(")") if len(parts) > 1 else ""
+        area = parts[1].strip(")").strip() if len(parts) > 1 else ""
+        bare_codes = "(" not in group
         for pos in positions:
+            code = _FM_POS_CODES.get(pos.upper()) if bare_codes else None
+            if code:
+                stem, side = code
+                parsed.append(
+                    {"position": stem, "area": "C" if stem == "DM" else side}
+                )
+                continue
             parsed.append({"position": pos, "area": "C" if pos == "DM" else area})
     return parsed
 
