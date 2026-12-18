@@ -306,6 +306,15 @@ class TestMinutesAndPosition(unittest.TestCase):
         self.assertEqual(ss.classify_best_pos("M (C)"), "mid")
         self.assertEqual(ss.classify_best_pos("AM (C)"), "mid")
         self.assertEqual(ss.classify_best_pos(""), "mid")
+        # Raw Save export writes fmsave codes, not Moneyball labels.
+        self.assertEqual(ss.classify_best_pos("DC"), "def")
+        self.assertEqual(ss.classify_best_pos("DL"), "def")
+        self.assertEqual(ss.classify_best_pos("WBL"), "def")
+        self.assertEqual(ss.classify_best_pos("STC"), "fwd")
+        self.assertEqual(ss.classify_best_pos("AML"), "fwd")
+        self.assertEqual(ss.classify_best_pos("AMR"), "fwd")
+        self.assertEqual(ss.classify_best_pos("AMC"), "mid")
+        self.assertEqual(ss.classify_best_pos("MC"), "mid")
 
     def test_scoring_stats_empty_without_minutes(self):
         self.assertEqual(ss.scoring_stats({"minutes": 0, "stats": {"goals": 1}}), {})

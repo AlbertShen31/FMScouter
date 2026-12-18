@@ -400,6 +400,50 @@ class TestComboScores(unittest.TestCase):
         self.assertEqual(rows[0][meta["column"]], 10.3)
 
 
+class TestFmPositionCodes(unittest.TestCase):
+    def test_raw_codes_match_moneyball_labels(self):
+        pairs = (
+            ("DC", "D (C)", "cb"),
+            ("DL", "D (L)", "fb"),
+            ("WBL", "WB (L)", "wb"),
+            ("MC", "M (C)", "cm"),
+            ("DM", "DM", "dm"),
+            ("AMC", "AM (C)", "am"),
+            ("AML", "AM (L)", "w"),
+            ("STC", "ST (C)", "st"),
+            ("GK", "GK", "gk"),
+        )
+        for code, label, group in pairs:
+            with self.subTest(code=code):
+                self.assertEqual(rs.parse_positions(code), rs.parse_positions(label))
+                self.assertEqual(rs.best_pos_group(code), group)
+                self.assertEqual(
+                    rs.role_eligibility_level(rs.parse_positions(code), [group]),
+                    rs.ELIGIBILITY_FULL,
+                )
+
+    def test_moneyball_slash_labels_unchanged(self):
+        self.assertEqual(
+            rs.parse_positions("D/WB (L), AM (RL), ST (C)"),
+            [
+                {"position": "D", "area": "L"},
+                {"position": "WB", "area": "L"},
+                {"position": "AM", "area": "RL"},
+                {"position": "ST", "area": "C"},
+            ],
+        )
+
+    def test_raw_export_row_is_eligible_at_best_pos(self):
+        text = "Name,Position,Best Pos,Acceleration\nAda,\"DC, DL\",DC,15\n"
+        player = rs.parse_export(text)[0]
+        self.assertEqual(rs.best_pos_group(player["best_pos"]), "cb")
+        self.assertEqual(
+            rs.role_eligibility_level(player["positions"], ["cb"]),
+            rs.ELIGIBILITY_FULL,
+        )
+        self.assertTrue(rs.is_eligible(player["positions"], "fb"))
+
+
 class TestParseThenScore(unittest.TestCase):
     def test_csv_attributes_feed_every_role_formula(self):
         codes = _all_attr_codes()
