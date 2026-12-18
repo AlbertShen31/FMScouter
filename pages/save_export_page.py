@@ -19,17 +19,24 @@ register_page(__name__, path="/save-export", name="Save export")
 
 PAGE_TIP = (
     "Read FM26 or FM27 .fm save(s) with fmsave (0.18.5+). Players → Moneyball CSV "
-    "(attributes + OVERALL season stats + contract finance). Staff → Staff scores CSV "
-    "(identity + staff attributes). Injury columns stay blank on player exports. "
-    "FM27 coverage varies by game build. "
+    "(attributes + OVERALL season stats + contract finance) or Raw data & stats "
+    "(skips division/history normalization; plain codes/wages; only basic rates). "
+    "Staff → Staff scores CSV (identity + staff attributes). Injury columns stay blank "
+    "on player exports. FM27 coverage varies by game build. "
     "Choosing save(s) preloads the first for live filter counts; Generate exports every "
     "selected save with the same scope/filters. CSVs always go to Uploads (precompute "
-    "continues in the background for player files); optionally download a CSV (or a zip)."
+    "continues in the background for Moneyball player files); optionally download a "
+    "CSV (or a zip)."
 )
 
 _KIND_OPTIONS = [
     {"label": "Players", "value": "players"},
     {"label": "Staff", "value": "staff"},
+]
+
+_PLAYER_MODE_OPTIONS = [
+    {"label": "Moneyball", "value": "moneyball"},
+    {"label": "Raw data & stats", "value": "raw"},
 ]
 
 _STAFF_SCOPE_OPTIONS = [
@@ -158,6 +165,24 @@ def layout(**_kwargs):
                                                 data=_SCOPE_OPTIONS,
                                                 fullWidth=True,
                                                 className="sx-scope-control mb-3",
+                                            ),
+                                            html.Label(
+                                                "Player export detail",
+                                                className="rs-field-label",
+                                            ),
+                                            dmc.SegmentedControl(
+                                                id="sx-player-mode",
+                                                value="moneyball",
+                                                data=_PLAYER_MODE_OPTIONS,
+                                                fullWidth=True,
+                                                className="sx-scope-control mb-1",
+                                            ),
+                                            html.P(
+                                                "Raw skips division resolution and "
+                                                "history fallback; keeps attributes + "
+                                                "season totals with only basic rates.",
+                                                className="text-muted small mb-3",
+                                                id="sx-player-mode-hint",
                                             ),
                                         ],
                                         id="sx-player-scope-wrap",
@@ -531,9 +556,15 @@ def _batch_status_children(results: list[dict], *, uploads_notes: list[str]) -> 
     for meta, note in zip(results, uploads_notes):
         name = meta.get("source_name") or meta.get("filename") or "export.csv"
         unit = "staff" if meta.get("kind") == "staff" else "players"
+        mode_bit = (
+            f" · mode={meta.get('mode')}"
+            if unit == "players" and meta.get("mode")
+            else ""
+        )
         summary = (
             f"{name}: {meta.get('row_count', 0):,} {unit} · "
             f"{meta.get('elapsed_ms', 0)} ms · scope={meta.get('scope')}"
+            + mode_bit
             + (" · filters on" if meta.get("filters_active") else "")
         )
         children.append(html.P(summary, className="mb-1"))
@@ -571,9 +602,13 @@ def _status_children(meta: dict, *, uploads_note: str = "") -> list:
     reused = meta.get("staff_from_preload") if unit == "staff" else meta.get(
         "players_from_preload"
     )
+    mode_bit = ""
+    if unit == "players" and meta.get("mode"):
+        mode_bit = f" · mode={meta.get('mode')}"
     summary = (
         f"{meta.get('row_count', 0)} {unit} · {meta.get('column_count', 0)} columns · "
         f"{meta.get('elapsed_ms', 0)} ms · scope={meta.get('scope')}"
+        + mode_bit
         + (" · filters on" if meta.get("filters_active") else "")
         + (" · reused preload" if reused else "")
     )
@@ -903,6 +938,7 @@ def sx_match_count(
     State("sx-path", "value"),
     State("sx-kind", "value"),
     State("sx-scope", "value"),
+    State("sx-player-mode", "value"),
     State("sx-staff-scope", "value"),
     State("sx-age-min", "value"),
     State("sx-age-max", "value"),
@@ -922,6 +958,7 @@ def sx_generate(
     path_label,
     kind,
     scope,
+    player_mode,
     staff_scope,
     age_min,
     age_max,
@@ -996,6 +1033,7 @@ def sx_generate(
                         save_path,
                         scope=scope_key,
                         filters=filters,
+                        mode=player_mode or "moneyball",
                     )
             except ImportError as exc:
                 return (
@@ -1043,19 +1081,31 @@ def sx_generate(
                     done=0,
                     total=0,
                 )
+                raw_player = (not staff) and str(
+                    meta.get("mode") or ""
+                ).casefold() == "raw"
                 entry = lib.save_upload(
                     filename,
                     csv_text,
                     export_source=lib.EXPORT_SOURCE_FMSAVE,
+                    export_mode=meta.get("mode") if not staff else None,
                     eligibility=meta.get("eligibility"),
                     player_count=meta.get("row_count"),
-                    precompute="async" if not staff else False,
+                    # Raw exports keep Moneyball headers but not Moneyball value
+                    # shapes — skip background scoring until reformatted.
+                    precompute=("async" if not staff and not raw_player else False),
                 )
                 pages = ", ".join(entry.get("pages") or []) or "none"
                 if staff:
                     uploads_note = (
                         f"Saved to Uploads as “{entry.get('display_name')}” "
                         f"(id={entry.get('id')}; pages: {pages})."
+                    )
+                elif raw_player:
+                    uploads_note = (
+                        f"Saved to Uploads as “{entry.get('display_name')}” "
+                        f"(id={entry.get('id')}; pages: {pages}). "
+                        "Raw export — Squad finance excluded; scoring precompute skipped."
                     )
                 else:
                     uploads_note = (
