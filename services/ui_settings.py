@@ -717,16 +717,15 @@ def _modal_field_catalog() -> list[tuple[str, str, str]]:
     return iter_modal_field_defs()
 
 
-def _default_modal_identity_fields(extra_enabled=None) -> dict[str, Any]:
-    del extra_enabled
+def _default_modal_identity_fields() -> dict[str, Any]:
     return {
         "order": list(DEFAULT_MODAL_IDENTITY_ORDER),
         "scopes": dict(DEFAULT_MODAL_IDENTITY_SCOPES),
     }
 
 
-def normalize_modal_identity_fields(raw=None, *, legacy_extra=None) -> dict[str, Any]:
-    defaults = _default_modal_identity_fields(extra_enabled=legacy_extra)
+def normalize_modal_identity_fields(raw=None) -> dict[str, Any]:
+    defaults = _default_modal_identity_fields()
     allowed = {key for _label, key, _section in _modal_field_catalog()}
 
     if raw is None:

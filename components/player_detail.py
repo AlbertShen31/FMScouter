@@ -15,17 +15,11 @@ from scoring.role_scorer import (
     score_band,
 )
 from scoring.stats_scorer import (
-    band_metric,
-    categories_for_group,
     format_set_piece_metric_display,
     is_gk_group,
-    metric_defs,
-    metrics_for,
     minutes_color,
     minutes_status,
-    percentile_color,
     scoring_set_piece_stats,
-    scoring_stats,
     set_piece_metric_defs,
     set_piece_metrics_for_group,
 )
@@ -360,13 +354,21 @@ def _enrich_stats_player(
     player: dict,
     *,
     pos_group: str | None = None,
+    fallback_to_player: bool = False,
 ) -> dict | None:
-    """Copy identity onto a stats row and set pos_group (optional force)."""
+    """Copy identity onto a stats row and set pos_group (optional force).
+
+    Profiles compare/depth pass ``fallback_to_player=True`` so a missing stats
+    snapshot still yields a row built from the identity player.
+    """
     from scoring.stats_scorer import coerce_stats_pos_group, resolve_player_pos_group
 
     if not isinstance(stats_player, dict):
-        return None
-    stats_player = dict(stats_player)
+        if not fallback_to_player or not isinstance(player, dict) or not player:
+            return None
+        stats_player = dict(player)
+    else:
+        stats_player = dict(stats_player)
     for key in ("best_pos", "position", "position_role", "name", "club", "positions"):
         if not stats_player.get(key) and player.get(key):
             stats_player[key] = player.get(key)
@@ -858,129 +860,6 @@ def _normalize_eval_group(player: dict, group: str | None = None) -> str:
         default = pg if pg in allowed else "mid"
     g = group or default
     return g if g in allowed else default
-
-
-def _player_metric_sections(
-    player: dict,
-    eval_group: str | None = None,
-    *,
-    threshold_overrides=None,
-    metric_p100=None,
-    metric_p0=None,
-) -> list[dict]:
-    skip_metrics = frozenset({"shots_on_target", "conversion_rate"})
-    g = _normalize_eval_group(player, eval_group)
-    stats = scoring_stats(player)
-    sections = []
-    for cat in categories_for_group(g):
-        metrics = []
-        for mid in metrics_for(g, cat["id"], threshold_overrides):
-            if mid in skip_metrics:
-                continue
-            band = band_metric(
-                g,
-                cat["id"],
-                mid,
-                stats.get(mid),
-                threshold_overrides=threshold_overrides,
-                metric_p100=metric_p100,
-                metric_p0=metric_p0,
-            )
-            meta = metric_defs()[mid]
-            metrics.append(
-                {
-                    "id": mid,
-                    "label": meta["label"],
-                    "abbr": meta["abbr"],
-                    "display": band["display"],
-                    "percentile": band.get("percentile"),
-                    "color": band.get("color"),
-                    "missing": band.get("percentile") is None,
-                }
-            )
-        pcts = [
-            float(m["percentile"])
-            for m in metrics
-            if m.get("percentile") is not None
-        ]
-        avg = sum(pcts) / len(pcts) if pcts else None
-        sections.append(
-            {
-                "id": cat["id"],
-                "label": cat["label"],
-                "metrics": metrics,
-                "avg_percentile": avg,
-                "avg_color": percentile_color(avg) if avg is not None else None,
-            }
-        )
-    return sections
-
-
-def _section_title(cat: dict) -> html.Div:
-    avg = cat.get("avg_percentile")
-    children: list = [html.Span(cat["label"], className="st-section-title-text")]
-    if avg is None:
-        children.append(html.Span("Avg —", className="st-section-avg is-missing"))
-    else:
-        children.append(
-            html.Span(
-                f"Avg ~{avg:.0f}th",
-                className="st-section-avg",
-                style={"color": cat.get("avg_color")} if cat.get("avg_color") else None,
-                title=f"Average estimated percentile across metrics in {cat['label']}",
-            )
-        )
-    return html.Div(children, className="rs-player-id-section-title st-section-title")
-
-
-def _metrics_values(sections: list[dict]) -> list:
-    blocks = []
-    for cat in sections:
-        items = []
-        for metric in cat["metrics"]:
-            if metric["missing"]:
-                value = html.Div(
-                    [
-                        html.Span("No data", className="rs-player-id-value st-metric-nodata"),
-                        html.Span("—", className="st-metric-pct is-missing"),
-                    ],
-                    className="st-metric-row",
-                )
-            else:
-                value = html.Div(
-                    [
-                        html.Span(
-                            metric["display"],
-                            className="rs-player-id-value st-metric-val",
-                            style={"color": metric["color"]} if metric.get("color") else None,
-                        ),
-                        html.Span(
-                            f"~{metric['percentile']:.0f}th",
-                            className="st-metric-pct",
-                        ),
-                    ],
-                    className="st-metric-row",
-                )
-            items.append(
-                html.Div(
-                    [
-                        html.Span(metric["abbr"], className="st-metric-abbr"),
-                        html.Span(metric["label"], className="st-metric-name"),
-                        value,
-                    ],
-                    className="st-metric-item",
-                )
-            )
-        blocks.append(
-            html.Div(
-                [
-                    _section_title(cat),
-                    html.Div(items, className="st-metrics-values"),
-                ],
-                className="rs-player-id-section st-player-values-section",
-            )
-        )
-    return blocks
 
 
 def _format_minutes_identity(value) -> str:

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import math
-import re
 from collections import Counter, defaultdict
 
 from dash import (
@@ -102,7 +101,12 @@ from scoring.export_sources import (
     name_with_source_html,
     normalize_export_source,
 )
-from scoring.comparison import delta_html, wrap_cell_with_delta
+from scoring.comparison import (
+    cell_display_number,
+    delta_html,
+    strip_cell_text,
+    wrap_cell_with_delta,
+)
 from scoring.stats_scorer import (
     band_metric,
     benchmarks,
@@ -798,35 +802,12 @@ def _metric_cell(
     return value_html
 
 
-def _strip_cell(value) -> str:
-    text = "" if value is None else str(value)
-    if "<" in text:
-        text = re.sub(r"<[^>]+>", "", text)
-    return text
-
-
 def _sort_value_id(col_id: str) -> str:
     """Hidden numeric field for sorting markdown cells (percentiles + metrics)."""
     return "_sv_" + str(col_id)
 
 
 TABLE_TEXT_COLS = IDENTITY_TEXT_COLS
-
-
-def _cell_number(value) -> float:
-    """Parse a display cell (plain or colored markdown) as a float."""
-    text = _strip_cell(value).strip()
-    if not text or text in ("-", "—"):
-        return float("nan")
-    if "(" in text:
-        text = text.split("(", 1)[0].strip()
-    match = re.search(r"-?\d+(?:\.\d+)?", text.replace("%", ""))
-    if not match:
-        return float("nan")
-    try:
-        return float(match.group(0))
-    except ValueError:
-        return float("nan")
 
 
 def _row_sort_number(row: dict, column_id: str) -> float:
@@ -839,7 +820,7 @@ def _row_sort_number(row: dict, column_id: str) -> float:
             return float(val)
         except (TypeError, ValueError):
             return float("nan")
-    return _cell_number(row.get(column_id))
+    return cell_display_number(row.get(column_id))
 
 
 def _numeric_sort_key(number: float, *, desc: bool = False) -> tuple:
@@ -872,7 +853,7 @@ def _column_sort_key(
         text = (
             name_sort_text(value)
             if column_id in ("Name", "Nation")
-            else _strip_cell(value).strip()
+            else strip_cell_text(value)
         )
         if not text or text in ("-", "—"):
             return (1, "\uffff")
@@ -880,7 +861,7 @@ def _column_sort_key(
     number = (
         _row_sort_number(row, column_id)
         if row is not None
-        else _cell_number(value)
+        else cell_display_number(value)
     )
     # Direction applied by list.sort(reverse=...); keep asc key form here.
     return _numeric_sort_key(number, desc=False)
@@ -1590,10 +1571,7 @@ def _player_modal_body(
     view: str = "bars",
     eval_group: str | None = None,
     theme: str | None = "dark",
-    threshold_overrides=None,
     settings=None,
-    metric_p100=None,
-    metric_p0=None,
     limited_divisions: set[str] | frozenset[str] | list[str] | None = None,
     stripe_limited: set[str] | frozenset[str] | list[str] | None = None,
     banding_ctx=None,
@@ -2264,22 +2242,21 @@ def refresh_table(
     players, limited_divisions = _merge_export_players(parsed, scout_parsed)
     pos = pos or "all"
     settings = us.normalize(settings)
-    band_settings, band_limited = _banding_settings_and_limited(
-        settings, limited_divisions, detail_map
-    )
     minutes_required = float(
         minutes_required
         if minutes_required is not None
         else us.default_minutes_required(settings)
     )
+    band_settings, band_limited, _export_limited, banding_ctx = _page_banding_bundle(
+        parsed,
+        players,
+        settings,
+        detail_map,
+        minutes_required,
+        export_limited=limited_divisions,
+    )
     g, category = _resolve_category(pos, category or "")
     thresh = _default_threshold_tree(band_settings)
-    banding_ctx = us.build_stats_banding_context(
-        band_settings,
-        players,
-        limited_divisions=band_limited,
-        min_minutes=minutes_required,
-    )
     from scoring.player_archetypes import matching_archetype_keys
 
     archetype_keys = matching_archetype_keys(
@@ -2811,7 +2788,10 @@ def _build_stats_compare_body(
             settings, export_limited, detail_map
         )
         banding_ctx = us.build_stats_banding_context(
-            band_settings, players, limited_divisions=band_limited
+            band_settings,
+            players,
+            limited_divisions=band_limited,
+            min_minutes=mins_req,
         )
     thresh_a, metric_p0_a, metric_p100_a = us.banding_for_value_mode(
         banding_ctx, player_a, value_mode

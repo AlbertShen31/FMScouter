@@ -22,6 +22,10 @@ def test_strip_cell_text_and_cell_number():
     assert cmp.cell_number("1,250") == 1250.0
     assert cmp.cell_number("-") is None
     assert cmp.cell_number("n/a") is None
+    assert cmp.cell_display_number('<span>12.5% (3)</span>') == 12.5
+    assert cmp.cell_display_number("—") != cmp.cell_display_number("—")  # NaN
+    assert cmp.cell_display_number("-", missing=0.0) == 0.0
+    assert cmp.cell_display_number("n/a", missing=0.0) == 0.0
 
 
 def test_delta_html_score_and_wage_tones():

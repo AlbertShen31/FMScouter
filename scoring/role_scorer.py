@@ -910,16 +910,12 @@ def default_partial_adjacency() -> dict[str, frozenset[str]]:
     return build_partial_adjacency(list(DEFAULT_PARTIAL_ELIGIBILITY_RULES))
 
 
-def _default_partial_adjacency() -> dict[str, frozenset[str]]:
-    return default_partial_adjacency()
-
-
 def _resolve_partial_adjacency(
     partial_adjacency: dict[str, frozenset[str]] | None,
 ) -> dict[str, frozenset[str]]:
     if partial_adjacency is not None:
         return partial_adjacency
-    return _default_partial_adjacency()
+    return default_partial_adjacency()
 
 ELIGIBILITY_FULL = "full"
 ELIGIBILITY_PARTIAL = "partial"
@@ -1290,6 +1286,25 @@ COMBO_OOP_WEIGHT = 1.0
 
 def combo_id(ip: str, oop: str) -> str:
     return f"combo:{ip}|{oop}"
+
+
+def strip_phase_suffix(label: str) -> str:
+    """Drop -IP / -OOP / -GK from a display label (data id stays unchanged)."""
+    text = str(label or "")
+    for suffix in ("-IP", "-OOP", "-GK"):
+        if text.endswith(suffix):
+            return text[: -len(suffix)]
+    return text
+
+
+def depth_id_column(role_key: str) -> str | None:
+    """Score-table column for a depth-chart / focus role id."""
+    parsed = parse_combo_id(role_key)
+    if parsed:
+        return combo_column(*parsed)
+    if role_key and role_key != "_":
+        return role_meta(role_key)["column"]
+    return None
 
 
 def parse_combo_id(value: str) -> tuple[str, str] | None:

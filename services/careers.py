@@ -65,10 +65,6 @@ def _legacy_snapshot_path(career_id: str, season_id: str, slot: SlotName) -> Pat
     return _season_dir(career_id, season_id) / f"{slot}.json.gz"
 
 
-# Back-compat alias used by older call sites / tests.
-_snapshot_path = _legacy_snapshot_path
-
-
 def _snapshots_dir(career_id: str) -> Path:
     return _career_dir(career_id) / "snapshots"
 

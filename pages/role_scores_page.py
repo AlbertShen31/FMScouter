@@ -1,7 +1,6 @@
 """Role scores page: load a saved FM attribute CSV, pick roles, filter, save profiles."""
 from __future__ import annotations
 
-import re
 from dash import (
     ALL,
     Input,
@@ -34,7 +33,8 @@ from components.scouting_shell import (
     upload_card,
     workflow_gate,
 )
-from scoring.comparison import score_display
+from scoring.comparison import cell_display_number, score_display
+from scoring.phases import role_phase_colors
 from scoring.export_sources import (
     SOURCE_SQUAD,
     export_source_legend,
@@ -57,6 +57,7 @@ from scoring.role_scorer import (
     combo_score_labels,
     column_display_abbr,
     default_partial_adjacency,
+    depth_id_column,
     expand_view_role_columns,
     foot_match,
     has_bucket_role_refs,
@@ -74,6 +75,7 @@ from scoring.role_scorer import (
     is_cross_bucket,
     score_band,
     score_players,
+    strip_phase_suffix,
     to_int,
     set_piece_columns,
     set_piece_filter_columns,
@@ -966,15 +968,6 @@ def _combo_pills(combos: list[dict] | None, settings=None) -> list:
     return pills
 
 
-def _depth_id_column(role_key: str) -> str | None:
-    parsed = parse_combo_id(role_key)
-    if parsed:
-        return combo_column(*parsed)
-    if role_key and role_key != "_":
-        return role_meta(role_key)["column"]
-    return None
-
-
 def _first_combo_column(combos: list[dict] | None) -> str | None:
     items = normalize_combos(combos)
     if not items:
@@ -1709,23 +1702,6 @@ def layout():
 )
 
 
-def _cell_number(value) -> float:
-    if value in (None, "", "-"):
-        return 0.0
-    text = str(value)
-    if "<" in text:
-        text = re.sub(r"<[^>]+>", "", text).strip()
-    if "(" in text:
-        text = text.split("(", 1)[0].strip()
-    match = re.search(r"-?\d+(?:\.\d+)?", text.replace("%", ""))
-    if not match:
-        return 0.0
-    try:
-        return float(match.group(0))
-    except (TypeError, ValueError):
-        return 0.0
-
-
 TABLE_TEXT_COLS = IDENTITY_TEXT_COLS
 TABLE_MARKDOWN_COLS = {"Feet", "Injury", "Status", "Name", "Nation"}
 
@@ -1943,8 +1919,16 @@ def _build_role_modal_body(
         if growth:
             player["multi_year"] = True
     limited = _limited_tracking_divisions(payload)
-    banding_ctx = None
-    if stats_cohort:
+    banding_ctx = (
+        us.peek_stats_banding_context(
+            settings,
+            cache_key=file_id or None,
+            limited_divisions=limited or None,
+        )
+        if file_id
+        else None
+    )
+    if banding_ctx is None and stats_cohort:
         banding_ctx = us.build_stats_banding_context(
             settings,
             stats_cohort,
@@ -1992,7 +1976,7 @@ def _column_sort_key(
         return finance_sort_key(row, column_id, desc=desc)
     blank = value in (None, "", "-")
     if column_id not in TABLE_TEXT_COLS:
-        return (1, float("inf")) if blank else (0, _cell_number(value))
+        return (1, float("inf")) if blank else (0, cell_display_number(value, missing=0.0))
     if column_id == "Name":
         text = name_sort_text(value)
         return (1, "\uffff") if not text or text in ("-", "—") else (0, text.casefold())
@@ -2039,17 +2023,8 @@ def _is_hybrid_column(col_id: str) -> bool:
     )
 
 
-_PHASE_DISPLAY_SUFFIXES = ("-IP", "-OOP", "-GK")
 _HEADER_LEFT_COLS = IDENTITY_LEFT_COLS
 _COLUMN_TONE_BY_ID: dict[str, str] | None = None
-
-
-def _strip_phase_suffix(label: str) -> str:
-    """Drop -IP / -OOP / -GK from a display label (data id stays unchanged)."""
-    for suffix in _PHASE_DISPLAY_SUFFIXES:
-        if label.endswith(suffix):
-            return label[: -len(suffix)]
-    return label
 
 
 def _column_header_abbr(col_id: str) -> str:
@@ -2117,8 +2092,8 @@ def _column_full_name(col_id: str, *, combos=None) -> str | None:
                 return meta["name"]
         ip, _, oop = col_id.partition("+")
         names = _role_column_full_names()
-        left = names.get(ip) or _strip_phase_suffix(ip)
-        right = names.get(oop) or _strip_phase_suffix(oop)
+        left = names.get(ip) or strip_phase_suffix(ip)
+        right = names.get(oop) or strip_phase_suffix(oop)
         return f"{left} + {right}"
     return _role_column_full_names().get(col_id)
 
@@ -2164,13 +2139,7 @@ def _score_column_tone(col_id: str) -> str:
 
 
 def _header_phase_colors(theme: str | None = None) -> dict[str, str]:
-    dark = _is_dark(theme)
-    return {
-        "ip": "#3dff88" if dark else "#15803d",
-        "oop": "#f87171" if dark else "#b91c1c",
-        "gk": "#fbbf24" if dark else "#b45309",
-        "combo": "#c4b5fd" if dark else "#6d28d9",
-    }
+    return role_phase_colors(dark=_is_dark(theme))
 
 
 def _table_columns(
@@ -3507,7 +3476,7 @@ def focus_view_role(n_clicks, current_focus):
     role = ctx.triggered_id["role"]
     if role == "_":
         return no_update, no_update
-    column = _depth_id_column(role)
+    column = depth_id_column(role)
     if not column:
         return no_update, no_update
     selected = _focus_roles(current_focus)
@@ -4131,7 +4100,7 @@ def render_shortlist(
                 for piece_id in chosen_pieces
             ]
             if any(
-                _cell_number(row.get(col)) < set_piece_min
+                cell_display_number(row.get(col), missing=0.0) < set_piece_min
                 for col in piece_cols
                 if col
             ):

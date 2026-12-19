@@ -626,16 +626,6 @@ def _metrics_pizzas(sections: list[dict], theme: str | None) -> list:
     return blocks
 
 
-def _format_minutes_identity(value) -> str:
-    if value in (None, "", "-"):
-        return "—"
-    try:
-        num = float(value)
-    except (TypeError, ValueError):
-        return str(value)
-    return str(int(num)) if num == int(num) else str(num)
-
-
 def _overall_avg_banner(sections: list[dict], *, phase_label: str | None = None) -> html.Div:
     """Modal summary: mean of the three category average percentiles."""
     pcts = [
@@ -703,45 +693,6 @@ def _percentile_phase_note(eval_group: str, player: dict | None = None) -> html.
     if limited is not None:
         children.append(limited)
     return html.Div(children, className="st-percentile-notes")
-
-
-def _player_modal_body(
-    player: dict,
-    minutes_required: float,
-    *,
-    view: str = "bars",
-    eval_group: str | None = None,
-    theme: str | None = "dark",
-    threshold_overrides=None,
-    settings=None,
-    metric_p100=None,
-    metric_p0=None,
-    limited_divisions: set[str] | frozenset[str] | list[str] | None = None,
-    banding_ctx=None,
-    value_mode: str = "raw",
-) -> html.Div:
-    """Legacy alias — prefer ``build_player_modal_body``."""
-    from components.player_detail import build_player_modal_body
-
-    return build_player_modal_body(
-        player,
-        settings,
-        id_prefix="st",
-        theme=theme,
-        mode="stats",
-        show_stats_controls=True,
-        stats_view=view,
-        eval_group=eval_group,
-        stats_player=player,
-        limited_divisions=limited_divisions,
-        banding_ctx=banding_ctx,
-        value_mode=value_mode,
-        minutes_required=minutes_required,
-        always_minutes_styles=True,
-        identity_fields_page="player_stats",
-        upload_has_stats=True,
-    )
-
 
 
 def stats_charts_bottom_pane(
