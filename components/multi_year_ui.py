@@ -8,6 +8,7 @@ import plotly.graph_objects as go
 
 from scoring.multi_year import (
     YEAR_KEYS,
+    _safe_float,
     newest_year_key,
     normalize_pct_basis,
     overlay_player_pct_basis,
@@ -138,15 +139,6 @@ def _fmt_num(value: Any, *, digits: int = 2) -> str:
     if abs(num - round(num)) < 1e-9:
         return str(int(round(num)))
     return f"{num:.{digits}f}"
-
-
-def _safe_float(value: Any) -> float | None:
-    if value is None or value == "" or value == "-":
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def _metric_label(metric_id: str) -> str:

@@ -8,6 +8,7 @@ from typing import Any, Callable
 from dash import html
 
 _STRIP_TAG = re.compile(r"<[^>]+>")
+_CELL_DISPLAY_NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
 
 
 def players_lookup(
@@ -43,6 +44,26 @@ def cell_number(value: Any) -> float | None:
         return float(text)
     except ValueError:
         return None
+
+
+def cell_display_number(value: Any, *, missing: float = float("nan")) -> float:
+    """Parse a table cell (plain or markdown) as a float for sort/filter.
+
+    Peels a trailing ``(...)`` suffix and takes the first signed number so
+    colored percentile cells still sort. ``missing`` is returned for blanks.
+    """
+    text = strip_cell_text(value)
+    if not text or text in ("-", "—"):
+        return missing
+    if "(" in text:
+        text = text.split("(", 1)[0].strip()
+    match = _CELL_DISPLAY_NUMBER.search(text.replace("%", ""))
+    if not match:
+        return missing
+    try:
+        return float(match.group(0))
+    except ValueError:
+        return missing
 
 
 def delta_html(

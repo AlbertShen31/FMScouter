@@ -13,6 +13,8 @@ import dash_mantine_components as dmc
 
 from components.player_filters import help_icon
 from components.player_detail import (
+    _enrich_stats_player,
+    _try_float_score,
     build_player_modal_body,
     resolve_stats_player_for_file,
 )
@@ -85,8 +87,9 @@ def _pattern_click_triggered() -> bool:
         return int(value) > 0
     except (TypeError, ValueError):
         return False
-from scoring.comparison import score_display
+from scoring.comparison import cell_display_number, score_display, strip_cell_text
 from scoring.division_tiers import apply_division_tier, classify_division
+from scoring.phases import role_phase_colors
 from scoring.role_scorer import (
     ELIGIBILITY_FULL,
     ELIGIBILITY_NONE,
@@ -97,9 +100,9 @@ from scoring.role_scorer import (
     combo_column,
     combo_meta,
     combo_meta_for_column,
+    depth_id_column,
     foot_strength,
     normalize_eligibility,
-    parse_combo_id,
     role_meta,
     score_band,
 )
@@ -424,40 +427,6 @@ def _depth_rank_value(entry_or_row) -> int | None:
     return rank if rank > 0 else None
 
 
-def _strip_cell(value) -> str:
-    text = "" if value is None else str(value)
-    if "<" in text:
-        text = re.sub(r"<[^>]+>", "", text)
-    return text
-
-
-def _cell_number(value) -> float:
-    text = _strip_cell(value).strip()
-    if not text or text in ("-", "—"):
-        return float("nan")
-    if "(" in text:
-        text = text.split("(", 1)[0].strip()
-    match = re.search(r"-?\d+(?:\.\d+)?", text.replace("%", ""))
-    if not match:
-        return float("nan")
-    try:
-        return float(match.group(0))
-    except ValueError:
-        return float("nan")
-
-
-def _raw_float(value) -> float | None:
-    if value in (None, "", "-", "—"):
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    if number != number:
-        return None
-    return number
-
-
 def _profile_sort_key(column_id: str, row: dict) -> tuple:
     if column_id == "Role":
         text = str(row.get("_role_column") or row.get("Role") or "").strip()
@@ -482,12 +451,12 @@ def _profile_sort_key(column_id: str, row: dict) -> tuple:
             text = (
                 name_sort_text(row.get(column_id))
                 if column_id in ("Name", "Nation")
-                else _strip_cell(row.get(column_id)).strip()
+                else strip_cell_text(row.get(column_id))
             )
             if not text or text in ("-", "—"):
                 return (1, "\uffff")
             return (0, text.casefold())
-        number = _cell_number(row.get(column_id))
+        number = cell_display_number(row.get(column_id))
     if number is None:
         return (1, float("inf"))
     try:
@@ -685,18 +654,6 @@ def _depth_name_label(
     )
 
 
-_PHASE_DISPLAY_SUFFIXES = ("-IP", "-OOP", "-GK")
-
-
-def _strip_phase_suffix(label: str) -> str:
-    """Drop -IP / -OOP / -GK from a display label (data id stays unchanged)."""
-    text = str(label or "")
-    for suffix in _PHASE_DISPLAY_SUFFIXES:
-        if text.endswith(suffix):
-            return text[: -len(suffix)]
-    return text
-
-
 def _role_display_label(column: str) -> str:
     """Short role label without phase tags (e.g. CF, CF+CM)."""
     text = str(column or "").strip()
@@ -710,13 +667,7 @@ def _role_display_label(column: str) -> str:
 
 def _role_phase_colors(theme=None) -> dict[str, str]:
     """Match Role scores: IP green / OOP red / hybrid purple / GK amber."""
-    dark = is_dark_theme(theme)
-    return {
-        "ip": "#3dff88" if dark else "#15803d",
-        "oop": "#f87171" if dark else "#b91c1c",
-        "gk": "#fbbf24" if dark else "#b45309",
-        "combo": "#c4b5fd" if dark else "#6d28d9",
-    }
+    return role_phase_colors(dark=is_dark_theme(theme))
 
 
 def _role_cell_markdown(column: str, theme=None) -> str:
@@ -1179,18 +1130,6 @@ def _setpiece_gk_switcher(show_gk: bool = True, *, panel: str = "main") -> html.
     )
 
 
-def _try_float_score(value) -> float | None:
-    if value is None or value in ("", "-", "—"):
-        return None
-    try:
-        score = float(value)
-    except (TypeError, ValueError):
-        return None
-    if score != score:  # NaN
-        return None
-    return score
-
-
 def _entry_setpiece_score(entry: dict, score_col: str, *, settings=None) -> float | None:
     """Prefer snapshot score; recompute from stored attrs when missing."""
     if not score_col:
@@ -1638,15 +1577,6 @@ def _role_column_meta(column: str) -> dict:
         "group_abbr": "",
         "compact": label,
     }
-
-
-def _depth_id_column(role_key: str) -> str | None:
-    parsed = parse_combo_id(role_key)
-    if parsed:
-        return combo_column(*parsed)
-    if role_key and role_key != "_":
-        return role_meta(role_key)["column"]
-    return None
 
 
 def _depth_role_key(meta: dict) -> str:
@@ -2288,17 +2218,6 @@ def _attach_year_maps_from_entry(stats_player: dict, entry: dict | None) -> dict
     return out
 
 
-def _stats_player_for_pct_basis(
-    stats_player: dict | None,
-    *,
-    pct_basis: str = "multiyear",
-) -> dict | None:
-    """Overlay newest-year rates when depth chart Year is Current."""
-    from components.multi_year_ui import stats_player_for_pct_basis
-
-    return stats_player_for_pct_basis(stats_player, pct_basis=pct_basis)
-
-
 def _resolve_depth_stats_player(
     entry: dict | None,
     *,
@@ -2354,11 +2273,13 @@ def _resolve_depth_stats_player(
     if isinstance(embedded, dict) and (
         embedded.get("stats") is not None or embedded.get("pos_group")
     ):
-        resolved = _enrich_stats_player(embedded, player or {})
+        resolved = _enrich_stats_player(
+            embedded, player or {}, fallback_to_player=True
+        )
     else:
         hit = _cohort_player()
         if isinstance(hit, dict):
-            resolved = _enrich_stats_player(hit, player or {})
+            resolved = _enrich_stats_player(hit, player or {}, fallback_to_player=True)
     if not isinstance(resolved, dict):
         return None
     resolved = _attach_year_maps_from_entry(resolved, entry)
@@ -2377,7 +2298,9 @@ def _resolve_depth_stats_player(
                 [],
             ):
                 resolved[key] = hit.get(key)
-    return _stats_player_for_pct_basis(resolved, pct_basis=pct_basis)
+    from components.multi_year_ui import stats_player_for_pct_basis
+
+    return stats_player_for_pct_basis(resolved, pct_basis=pct_basis)
 
 
 def _depth_banding_for_entry(
@@ -2546,7 +2469,9 @@ def _depth_percentile_cells(
     base_player = _resolve_depth_stats_player(
         entry, file_cache=file_cache, pct_basis="multiyear"
     )
-    stats_player = _stats_player_for_pct_basis(base_player, pct_basis=pct_basis)
+    from components.multi_year_ui import stats_player_for_pct_basis
+
+    stats_player = stats_player_for_pct_basis(base_player, pct_basis=pct_basis)
     if not isinstance(stats_player, dict):
         return _from_row(row if isinstance(row, dict) else entry.get("row"))
     thresh, metric_p0, metric_p100 = _depth_banding_for_entry(
@@ -2626,7 +2551,9 @@ def _depth_category_cells(
     base_player = _resolve_depth_stats_player(
         entry, file_cache=file_cache, pct_basis="multiyear"
     )
-    stats_player = _stats_player_for_pct_basis(base_player, pct_basis=pct_basis)
+    from components.multi_year_ui import stats_player_for_pct_basis
+
+    stats_player = stats_player_for_pct_basis(base_player, pct_basis=pct_basis)
     if not isinstance(stats_player, dict):
         return blank
     # Prefer the formation slot / role's phase so a winger in a CM slot is
@@ -4518,8 +4445,8 @@ def _entry_to_role_table_row(
         )
     except (TypeError, ValueError):
         score_f = None
-    overall_raw = _raw_float(raw.get("overall"))
-    pct_raw = {pct: _raw_float(raw.get(pct)) for pct in PCT_COLS}
+    overall_raw = _try_float_score(raw.get("overall"))
+    pct_raw = {pct: _try_float_score(raw.get(pct)) for pct in PCT_COLS}
     # Prefer explicit slot/list position; fall back to persisted depth_rank.
     if depth_rank is not None:
         try:
@@ -6051,7 +5978,7 @@ def focus_profile_role(n_clicks, current_focus, formation_id):
     slot_raw = str(ctx.triggered_id.get("slot") or "").strip()
     if role == "_" or slot_raw == "_":
         return no_update
-    column = _depth_id_column(role) or role
+    column = depth_id_column(role) or role
     if not column:
         return no_update
     try:
@@ -8178,32 +8105,6 @@ def set_profile_modal_pct_basis(n_clicks):
     return normalize_pct_basis(view)
 
 
-def _enrich_stats_player(
-    stats_player: dict | None,
-    player: dict,
-    *,
-    pos_group: str | None = None,
-) -> dict | None:
-    from scoring.stats_scorer import coerce_stats_pos_group
-
-    if not isinstance(stats_player, dict):
-        if not isinstance(player, dict) or not player:
-            return None
-        stats_player = dict(player)
-    else:
-        stats_player = dict(stats_player)
-    for key in ("best_pos", "position", "position_role", "name", "club", "positions"):
-        if not stats_player.get(key) and player.get(key):
-            stats_player[key] = player.get(key)
-    if not stats_player.get("best_pos") and player.get("best_pos"):
-        stats_player["best_pos"] = player.get("best_pos")
-    if not stats_player.get("position") and player.get("position"):
-        stats_player["position"] = player.get("position")
-    forced = coerce_stats_pos_group(pos_group)
-    stats_player["pos_group"] = forced or resolve_player_pos_group(stats_player)
-    return stats_player
-
-
 def _profile_stats_group(
     profile: dict | None,
     *,
@@ -8294,7 +8195,10 @@ def _profile_compare_player_dicts(
     for profile in (profile_a, profile_b):
         player = profile.get("player") if isinstance(profile.get("player"), dict) else {}
         stats, _ = _resolve_stats_player_for_profile(profile, player or {})
-        players.append(_enrich_stats_player(stats, player or {}) or dict(player or {}))
+        players.append(
+            _enrich_stats_player(stats, player or {}, fallback_to_player=True)
+            or dict(player or {})
+        )
     return players[0], players[1]
 
 
@@ -8312,8 +8216,12 @@ def _build_profile_stats_compare_body(
     player_b = profile_b.get("player") if isinstance(profile_b.get("player"), dict) else {}
     stats_a, cohort_a = _resolve_stats_player_for_profile(profile_a, player_a)
     stats_b, cohort_b = _resolve_stats_player_for_profile(profile_b, player_b)
-    stats_a = _enrich_stats_player(stats_a, player_a) or dict(player_a)
-    stats_b = _enrich_stats_player(stats_b, player_b) or dict(player_b)
+    stats_a = _enrich_stats_player(stats_a, player_a, fallback_to_player=True) or dict(
+        player_a
+    )
+    stats_b = _enrich_stats_player(stats_b, player_b, fallback_to_player=True) or dict(
+        player_b
+    )
     label_a = str(stats_a.get("name") or player_a.get("name") or "Player A")
     label_b = str(stats_b.get("name") or player_b.get("name") or "Player B")
     file_a = str(profile_a.get("file_id") or "").strip()

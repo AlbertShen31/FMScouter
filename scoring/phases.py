@@ -8,6 +8,16 @@ from __future__ import annotations
 PHASE_SUFFIXES = ("_IP_GK", "_OOP_GK", "_IP", "_OOP", "_GK")
 
 
+def role_phase_colors(*, dark: bool) -> dict[str, str]:
+    """IP green / OOP red / hybrid purple / GK amber for role chrome."""
+    return {
+        "ip": "#3dff88" if dark else "#15803d",
+        "oop": "#f87171" if dark else "#b91c1c",
+        "gk": "#fbbf24" if dark else "#b45309",
+        "combo": "#c4b5fd" if dark else "#6d28d9",
+    }
+
+
 def phase_tone(phase: str | None) -> str:
     """CSS token: ip (green), oop (red), or gk (gold)."""
     text = (phase or "").strip().upper()
