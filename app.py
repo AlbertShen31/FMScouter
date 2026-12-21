@@ -67,6 +67,7 @@ from components.active_career import (  # noqa: E402
     initial_active_career_store,
     navbar_active_career_control,
 )
+from components.legal_docs import footer as legal_footer  # noqa: E402
 
 app.layout = dmc.MantineProvider(
     id="mantine-provider",
@@ -204,6 +205,11 @@ app.layout = dmc.MantineProvider(
                                         id="nav-item-docs",
                                     ),
                                     dbc.DropdownMenuItem(
+                                        "Legal",
+                                        href="/legal",
+                                        id="nav-item-legal",
+                                    ),
+                                    dbc.DropdownMenuItem(
                                         "Settings",
                                         href="/settings",
                                         id="nav-item-settings",
@@ -238,6 +244,7 @@ app.layout = dmc.MantineProvider(
             className="app-navbar",
         ),
         dash.page_container,
+        legal_footer(),
     ],
 )
 
@@ -263,11 +270,18 @@ app.clientside_callback(
             active ? "app-nav-toggle active" : "app-nav-toggle";
         const dataOn =
             on("/uploads") || on("/save-export") || on("/careers") || on("/schedule");
+        const legalOn =
+            path === "/legal" ||
+            path === "/privacy" ||
+            path === "/terms" ||
+            path === "/cookies" ||
+            path === "/disclaimer";
         const setupOn =
             on("/squad-finance") ||
             on("/role-config") ||
             on("/formations") ||
             on("/formulas") ||
+            legalOn ||
             on("/settings");
         return [
             on("/") || path === "",
@@ -284,6 +298,7 @@ app.clientside_callback(
             on("/role-config"),
             on("/formations"),
             on("/formulas"),
+            legalOn,
             on("/settings"),
         ];
     }
@@ -302,6 +317,7 @@ app.clientside_callback(
     Output("nav-item-role-configs", "active"),
     Output("nav-item-formations", "active"),
     Output("nav-item-docs", "active"),
+    Output("nav-item-legal", "active"),
     Output("nav-item-settings", "active"),
     Input("_pages_location", "pathname"),
 )
