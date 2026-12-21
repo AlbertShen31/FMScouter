@@ -23,6 +23,8 @@ How the scorer, role groups, packs, and naming are wired: [docs/ARCHITECTURE.md]
 
 Code layout: `pages/` (routes), `components/` (shared UI), `scoring/` (parse/score), `services/` (packs/settings), `config/` (data).
 
+If you publish the site, the in-app legal pages are `/privacy`, `/terms`, `/cookies`, and `/disclaimer` (index at `/legal`). They describe host-side upload storage, session browser storage, and third-party font/CSS/icon requests.
+
 ## Role scores
 
 FM26 roles, with each role tagged IP, OOP, or GK.
