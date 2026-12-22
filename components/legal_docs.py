@@ -10,7 +10,7 @@ from typing import Any, Iterable
 from dash import dcc, html
 import dash_bootstrap_components as dbc
 
-LAST_UPDATED = "21 December 2026"
+LAST_UPDATED = "22 December 2026"
 CONTACT_GITHUB_ISSUES = "https://github.com/AlbertShen31/FMScouter/issues"
 REPO_URL = "https://github.com/AlbertShen31/FMScouter"
 
@@ -156,7 +156,8 @@ def _privacy_body() -> list[Any]:
         ),
         _h("Browser storage and third parties"),
         _p(
-            "The page loads the Inter typeface from Google Fonts, Bootstrap CSS "
+            "The page loads Inter from Google Fonts. Role scores also loads "
+            "Barlow Condensed and Source Sans 3. Bootstrap CSS comes "
             "from jsDelivr, and icon drawings from the Iconify API. Those "
             "requests can send your IP address and browser details to those "
             "providers. Flag icons used in tables are served from this site. "
@@ -322,7 +323,7 @@ def _cookies_body() -> list[Any]:
         ),
         _ul(
             [
-                "Google Fonts (fonts.googleapis.com and fonts.gstatic.com) for the Inter typeface.",
+                "Google Fonts (fonts.googleapis.com and fonts.gstatic.com) for Inter, plus Barlow Condensed and Source Sans 3 on Role scores.",
                 "jsDelivr (cdn.jsdelivr.net) for the Bootstrap stylesheet.",
                 "Iconify API (api.iconify.design) for interface icons.",
             ]
