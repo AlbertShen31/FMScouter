@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -46,6 +47,8 @@ NONE_LIBRARY_OPTION = {"label": "No profile", "value": NONE_LIBRARY_VALUE}
 _LEGACY_SLOT_DEPTH_PATH = PROFILES_DIR / "slot_depth.json"
 # Per-formation map key for profile ids removed from a slot (not part of depth lists).
 _SLOT_EXCLUDED_KEY = "_excluded"
+# Serialize index.json read-modify-write so refresh / save / delete cannot drop rows.
+_INDEX_LOCK = threading.RLock()
 
 # Identity fields copied from a scored role shortlist row into the snapshot.
 ROLE_IDENTITY_KEYS = (
@@ -121,10 +124,12 @@ def _read_json(path: Path, fallback: Any) -> Any:
 
 def _write_json(path: Path, payload: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(
         json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
+    tmp.replace(path)
 
 
 def _normalize_meta(raw: Any, *, library_id: str) -> dict[str, Any]:
@@ -2123,7 +2128,8 @@ def refresh_profile_percentiles(settings=None) -> int:
     from scoring.stats_scorer import resolve_player_pos_group, stats_group_for_role_column
 
     settings = us.normalize(settings)
-    index = _read_index()
+    library_id = _resolve_library_id()
+    index = _read_index(library_id)
     if not index:
         return 0
 
@@ -2140,6 +2146,7 @@ def refresh_profile_percentiles(settings=None) -> int:
 
     cohort_cache: dict[str, list[dict[str, Any]]] = {}
     banding_cache: dict[str, dict[str, Any]] = {}
+    patches: dict[str, dict[str, Any]] = {}
     updated = 0
 
     def _cohort(
@@ -2217,9 +2224,16 @@ def refresh_profile_percentiles(settings=None) -> int:
                 changed = True
         if not changed:
             entry["stats_player"] = band_player
+            patches[str(entry.get("id") or "")] = {
+                "stats_player": band_player,
+            }
             return True
         entry["row"] = next_row
         entry["stats_player"] = band_player
+        patches[str(entry.get("id") or "")] = {
+            "pct": dict(pct),
+            "stats_player": band_player,
+        }
         return True
 
     def _apply_embedded_only(entry: dict[str, Any]) -> bool:
@@ -2249,7 +2263,27 @@ def refresh_profile_percentiles(settings=None) -> int:
             updated += 1
 
     if updated:
-        _write_index(index)
+        with _INDEX_LOCK:
+            fresh = _read_index(library_id)
+            by_id = {
+                str(entry.get("id") or ""): entry
+                for entry in fresh
+                if isinstance(entry, dict) and str(entry.get("id") or "")
+            }
+            for entry_id, patch in patches.items():
+                if not entry_id:
+                    continue
+                live = by_id.get(entry_id)
+                if live is None:
+                    continue
+                pct = patch.get("pct")
+                if isinstance(pct, dict) and pct:
+                    live_row = dict(live.get("row") or {})
+                    live_row.update(pct)
+                    live["row"] = live_row
+                if "stats_player" in patch:
+                    live["stats_player"] = patch["stats_player"]
+            _write_index(fresh, library_id)
     return updated
 
 
@@ -2662,6 +2696,34 @@ def save_profile_rows(
     target = _resolve_library_id(library_id)
 
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with _INDEX_LOCK:
+        return _save_profile_rows_locked(
+            items,
+            saved_from=saved_from,
+            source_label=source_label,
+            note=note,
+            note_text=note_text,
+            target=target,
+            now=now,
+            reinstate_slots=reinstate_slots,
+            stage_exports=stage_exports,
+            touch_saved_at=touch_saved_at,
+        )
+
+
+def _save_profile_rows_locked(
+    items: list[dict[str, Any]],
+    *,
+    saved_from: str,
+    source_label: str,
+    note: str | None,
+    note_text: str,
+    target: str,
+    now: str,
+    reinstate_slots: bool,
+    stage_exports: bool,
+    touch_saved_at: bool,
+) -> list[dict[str, Any]]:
     index = _read_index(target)
     by_key: dict[tuple[str, str], dict[str, Any]] = {
         profile_upsert_key(entry): entry for entry in index
@@ -2750,7 +2812,13 @@ def pop_profile(profile_id: str) -> dict[str, Any] | None:
     pid = str(profile_id or "").strip()
     if not pid:
         return None
-    index = _read_index()
+    library_id = _resolve_library_id()
+    with _INDEX_LOCK:
+        return _pop_profile_locked(pid, library_id)
+
+
+def _pop_profile_locked(pid: str, library_id: str) -> dict[str, Any] | None:
+    index = _read_index(library_id)
     removed: dict[str, Any] | None = None
     kept: list[dict[str, Any]] = []
     for entry in index:
@@ -2760,7 +2828,7 @@ def pop_profile(profile_id: str) -> dict[str, Any] | None:
         kept.append(entry)
     if removed is None:
         return None
-    _write_index(kept)
+    _write_index(kept, library_id)
     role = _entry_role(removed)
     if role:
         compact_depth_ranks(role)
@@ -2771,7 +2839,16 @@ def restore_profiles_at_depth_bottom(entries: list[dict[str, Any]]) -> list[dict
     """Re-insert profiles and place each at the bottom of its role depth chart."""
     if not entries:
         return []
-    index = _read_index()
+    library_id = _resolve_library_id()
+    with _INDEX_LOCK:
+        return _restore_profiles_at_depth_bottom_locked(entries, library_id)
+
+
+def _restore_profiles_at_depth_bottom_locked(
+    entries: list[dict[str, Any]],
+    library_id: str,
+) -> list[dict[str, Any]]:
+    index = _read_index(library_id)
     by_key = {profile_upsert_key(entry): entry for entry in index}
     existing_ids = {str(entry.get("id") or "") for entry in index}
     restored: list[dict[str, Any]] = []
@@ -2820,7 +2897,7 @@ def restore_profiles_at_depth_bottom(entries: list[dict[str, Any]]) -> list[dict
             bottom_by_role.setdefault(role, []).append(str(live.get("id") or ""))
 
     if restored:
-        _write_index(index)
+        _write_index(index, library_id)
     for role, append_ids in bottom_by_role.items():
         ordered = ordered_profiles_for_role(role)
         ids = [
@@ -2908,16 +2985,18 @@ def set_depth_ranks(role_column: str, ordered_profile_ids: list[str]) -> None:
         return
     ordered_ids = [str(pid).strip() for pid in ordered_profile_ids if str(pid or "").strip()]
     id_to_rank = {pid: index + 1 for index, pid in enumerate(ordered_ids)}
-    index = _read_index()
-    for entry in index:
-        if _entry_role(entry) != role:
-            continue
-        eid = str(entry.get("id") or "").strip()
-        if eid in id_to_rank:
-            entry["depth_rank"] = id_to_rank[eid]
-        else:
-            entry.pop("depth_rank", None)
-    _write_index(index)
+    library_id = _resolve_library_id()
+    with _INDEX_LOCK:
+        index = _read_index(library_id)
+        for entry in index:
+            if _entry_role(entry) != role:
+                continue
+            eid = str(entry.get("id") or "").strip()
+            if eid in id_to_rank:
+                entry["depth_rank"] = id_to_rank[eid]
+            else:
+                entry.pop("depth_rank", None)
+        _write_index(index, library_id)
 
 
 def compact_depth_ranks(role_column: str) -> None:
