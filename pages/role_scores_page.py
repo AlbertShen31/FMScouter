@@ -1124,7 +1124,16 @@ def layout():
             ],
         ),
         dcc.Store(id="rs-config", data=rc.active_pack_id()),
-        html.H1("FM26 role scores", className="mt-2 mb-3"),
+        html.Div(
+            [
+                html.H1("Role scores", className="rs-mast-title"),
+                html.P(
+                    "Score the squad against the roles in your tactic, then keep the shortlist.",
+                    className="rs-mast-copy",
+                ),
+            ],
+            className="rs-mast",
+        ),
         upload_card(
             "rs",
             "1. Saved export",
@@ -1697,7 +1706,7 @@ def layout():
             hidden=True,
         ),
     ],
-    className="rs-page",
+    className="rs-page rs-scores-page",
     fluid=True,
 )
 
