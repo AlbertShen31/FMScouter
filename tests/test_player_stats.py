@@ -315,6 +315,16 @@ class TestMinutesAndPosition(unittest.TestCase):
         self.assertEqual(ss.classify_best_pos("AMR"), "fwd")
         self.assertEqual(ss.classify_best_pos("AMC"), "mid")
         self.assertEqual(ss.classify_best_pos("MC"), "mid")
+        # Position lists every playable slot; Best Pos must still pick the cohort.
+        self.assertEqual(ss.classify_best_pos("D (L)", "D/WB/AM (L)"), "def")
+        self.assertEqual(ss.classify_best_pos("WB (L)", "WB/AM (L)"), "def")
+        self.assertEqual(ss.classify_best_pos("AM (C)", "AM (C), AM (L)"), "mid")
+        self.assertEqual(ss.classify_best_pos("D (C)", "D (C), ST (C)"), "def")
+        self.assertEqual(ss.classify_best_pos("DL", "DL, WBL, AML"), "def")
+        self.assertEqual(ss.classify_best_pos("AMC", "AMC, AML, STC"), "mid")
+        self.assertEqual(ss.classify_best_pos("MC", "MC, AMC, STC"), "mid")
+        self.assertEqual(ss.classify_best_pos("-", "D (L)"), "def")
+        self.assertEqual(ss.classify_best_pos("", "ST (C)"), "fwd")
 
     def test_scoring_stats_empty_without_minutes(self):
         self.assertEqual(ss.scoring_stats({"minutes": 0, "stats": {"goals": 1}}), {})
@@ -509,6 +519,25 @@ class TestParseStatsExport(unittest.TestCase):
         self.assertEqual(player["pos_group"], "fwd")
         self.assertAlmostEqual(player["stats"]["goals"], 1.0)
         self.assertAlmostEqual(player["stats"]["passes_attempted"], 9.0)
+
+    def test_parse_uses_best_pos_when_position_lists_wide_am(self):
+        text = _csv(
+            [
+                {
+                    "Name": "Alex",
+                    "Unique ID": "2",
+                    "Best Pos": "D (L)",
+                    "Position": "D/WB/AM (L)",
+                    "Minutes": 900,
+                    "Goals": 1,
+                    "Goals per 90 minutes": 0.1,
+                    "Passes Attempted": 90,
+                    "Passes Attempted per 90": 9,
+                }
+            ]
+        )
+        players = ss.parse_stats_export(text)
+        self.assertEqual(players[0]["pos_group"], "def")
 
     def test_zero_minutes_skips_stats(self):
         text = _csv(

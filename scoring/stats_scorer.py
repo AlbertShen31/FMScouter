@@ -247,37 +247,49 @@ def default_minutes_required() -> int:
     return int(benchmarks().get("default_minutes_required") or 900)
 
 
+def _classify_pos_text(text: str) -> str:
+    """Map one Best Pos / Position label to gk / def / mid / fwd."""
+    haystack = (text or "").upper()
+    if re.search(r"\bGK\b", haystack):
+        return "gk"
+    if re.search(r"\b(STC|ST|CF|SC|AML|AMR)\b", haystack) or re.search(
+        r"\bAM\s*\(\s*[LR]\s*\)", haystack
+    ):
+        return "fwd"
+    if re.search(r"\b(WBL|WBR|WB|FB|DC|DL|DR)\b", haystack) or re.search(
+        r"\bD\b", haystack
+    ):
+        return "def"
+    if re.search(r"\b(DM|MC|MR|ML|AMC|AM)\b", haystack) or re.search(
+        r"\bM\s*\(|\bAM\s*\(\s*C\s*\)", haystack
+    ):
+        return "mid"
+    # Fallbacks from looser tokens
+    if "ST" in haystack or "FORWARD" in haystack:
+        return "fwd"
+    if "WING" in haystack and "BACK" not in haystack:
+        return "fwd"
+    if "MID" in haystack:
+        return "mid"
+    if "DEF" in haystack or "BACK" in haystack:
+        return "def"
+    return "mid"
+
+
 def classify_best_pos(best_pos: str, position: str = "") -> str:
     """Map Best Pos / Position text to gk / def / mid / fwd.
 
     Accepts Moneyball labels (``D (C)``, ``AM (L)``) and raw fmsave codes
     (``DC``, ``AML``, ``STC``) so Save-export raw files use the same cohorts.
+
+    Best Pos wins when present. Position lists every slot the player can fill,
+    so a full-back ``D/WB/AM (L)`` or raw ``DL, AML`` must stay in the defender
+    cohort instead of matching a secondary winger/striker token.
     """
-    text = f"{best_pos or ''} {position or ''}".upper()
-    if re.search(r"\bGK\b", text):
-        return "gk"
-    if re.search(r"\b(STC|ST|CF|SC|AML|AMR)\b", text) or re.search(
-        r"\bAM\s*\(\s*[LR]\s*\)", text
-    ):
-        return "fwd"
-    if re.search(r"\b(WBL|WBR|WB|FB|DC|DL|DR)\b", text) or re.search(
-        r"\bD\b", text
-    ):
-        return "def"
-    if re.search(r"\b(DM|MC|MR|ML|AMC|AM)\b", text) or re.search(
-        r"\bM\s*\(|\bAM\s*\(\s*C\s*\)", text
-    ):
-        return "mid"
-    # Fallbacks from looser tokens
-    if "ST" in text or "FORWARD" in text:
-        return "fwd"
-    if "WING" in text and "BACK" not in text:
-        return "fwd"
-    if "MID" in text:
-        return "mid"
-    if "DEF" in text or "BACK" in text:
-        return "def"
-    return "mid"
+    primary = str(best_pos or "").strip()
+    if primary and primary not in ("-", "—"):
+        return _classify_pos_text(primary)
+    return _classify_pos_text(str(position or ""))
 
 
 def parse_number(value: Any) -> float | None:
