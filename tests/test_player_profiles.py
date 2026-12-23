@@ -119,6 +119,91 @@ def test_save_upsert_rank_and_delete_profiles(tmp_path, monkeypatch):
     assert len(pp.list_role_profiles()) == 2
 
 
+def _stats_role_item(name: str, uid: str, role: str = "BPD"):
+    item = _role_item(name, uid, role, 12.0, overall=70)
+    item["stats_player"] = {
+        "name": name,
+        "unique_id": uid,
+        "best_pos": "D (C)",
+        "position": "D (C)",
+        "minutes": 900,
+        "pos_group": "def",
+        "stats": {"tackles": 2.0},
+    }
+    return item
+
+
+def test_refresh_percentiles_keeps_library_after_switch(tmp_path, monkeypatch):
+    _isolate_profiles(monkeypatch, tmp_path)
+    home = pp.create_library("Home", "4-3-3")
+    away = pp.create_library("Away", "4-4-2", activate=False)
+    pp.set_active_library(home["id"])
+    pp.save_profile_rows(
+        [_stats_role_item("Ada", "1")],
+        saved_from="role_scores",
+        stage_exports=False,
+        reinstate_slots=False,
+    )
+    pp.set_active_library(away["id"])
+    pp.save_profile_rows(
+        [_stats_role_item("Zed", "9")],
+        saved_from="role_scores",
+        stage_exports=False,
+        reinstate_slots=False,
+    )
+    pp.set_active_library(home["id"])
+
+    import services.ui_settings as us
+
+    orig = us.build_stats_banding_context
+
+    def switch_during_refresh(*args, **kwargs):
+        pp.set_active_library(away["id"])
+        return orig(*args, **kwargs)
+
+    monkeypatch.setattr(us, "build_stats_banding_context", switch_during_refresh)
+    assert pp.refresh_profile_percentiles({}) >= 1
+    away_keys = [
+        entry.get("player_key")
+        for entry in pp._read_index(away["id"])
+    ]
+    home_keys = [
+        entry.get("player_key")
+        for entry in pp._read_index(home["id"])
+    ]
+    assert home_keys == ["Ada|1"]
+    assert away_keys == ["Zed|9"]
+
+
+def test_refresh_percentiles_keeps_concurrent_save(tmp_path, monkeypatch):
+    _isolate_profiles(monkeypatch, tmp_path)
+    home = pp.create_library("Home", "4-3-3")
+    pp.save_profile_rows(
+        [_stats_role_item("Ada", "1")],
+        saved_from="role_scores",
+        stage_exports=False,
+        reinstate_slots=False,
+    )
+
+    import services.ui_settings as us
+
+    orig = us.build_stats_banding_context
+
+    def save_during_refresh(*args, **kwargs):
+        pp.save_profile_rows(
+            [_stats_role_item("Ben", "2")],
+            saved_from="role_scores",
+            stage_exports=False,
+            reinstate_slots=False,
+        )
+        return orig(*args, **kwargs)
+
+    monkeypatch.setattr(us, "build_stats_banding_context", save_during_refresh)
+    assert pp.refresh_profile_percentiles({}) >= 1
+    keys = [entry.get("player_key") for entry in pp.list_role_profiles()]
+    assert keys == ["Ada|1", "Ben|2"] or set(keys) == {"Ada|1", "Ben|2"}
+
+
 def test_match_file_player_by_uid_then_name_club():
     by_uid = {"1844": {"name": "Ada", "club": "CFR"}}
     by_name = {
