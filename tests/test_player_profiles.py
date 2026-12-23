@@ -204,6 +204,90 @@ def test_refresh_percentiles_keeps_concurrent_save(tmp_path, monkeypatch):
     assert keys == ["Ada|1", "Ben|2"] or set(keys) == {"Ada|1", "Ben|2"}
 
 
+def test_slot_depth_keeps_other_library_after_switch(tmp_path, monkeypatch):
+    _isolate_profiles(monkeypatch, tmp_path)
+    home = pp.create_library("Home", "4-3-3")
+    away = pp.create_library("Away", "4-3-3", activate=False)
+
+    pp.set_active_library(home["id"])
+    home_saved = pp.save_profile_rows(
+        [_role_item("Ada", "1", "BPD", 14.0)],
+        saved_from="role_scores",
+        stage_exports=False,
+        reinstate_slots=False,
+    )
+    home_pid = home_saved[0]["id"]
+    pp.set_slot_order_ids("4-3-3", 0, [home_pid])
+
+    pp.set_active_library(away["id"])
+    away_saved = pp.save_profile_rows(
+        [_role_item("Zed", "9", "BPD", 15.0)],
+        saved_from="role_scores",
+        stage_exports=False,
+        reinstate_slots=False,
+    )
+    away_pid = away_saved[0]["id"]
+    pp.set_slot_order_ids("4-3-3", 0, [away_pid])
+
+    pp.set_active_library(home["id"])
+    orig_read = pp._read_slot_depth
+
+    def switch_after_read(library_id=None):
+        data = orig_read(library_id)
+        if library_id is None or library_id == home["id"]:
+            pp.set_active_library(away["id"])
+        return data
+
+    monkeypatch.setattr(pp, "_read_slot_depth", switch_after_read)
+    ids = pp.get_slot_order_ids("4-3-3", 0, "BPD", seed=True)
+    monkeypatch.setattr(pp, "_read_slot_depth", orig_read)
+
+    assert ids == [home_pid]
+    assert orig_read(home["id"]).get("4-3-3", {}).get("0") == [home_pid]
+    assert orig_read(away["id"]).get("4-3-3", {}).get("0") == [away_pid]
+
+
+def test_set_slot_order_ids_pins_library_across_switch(tmp_path, monkeypatch):
+    _isolate_profiles(monkeypatch, tmp_path)
+    home = pp.create_library("Home", "4-3-3")
+    away = pp.create_library("Away", "4-3-3", activate=False)
+
+    pp.set_active_library(home["id"])
+    home_saved = pp.save_profile_rows(
+        [_role_item("Ada", "1", "BPD", 14.0)],
+        saved_from="role_scores",
+        stage_exports=False,
+        reinstate_slots=False,
+    )
+    home_pid = home_saved[0]["id"]
+    pp.set_slot_order_ids("4-3-3", 0, [home_pid])
+
+    pp.set_active_library(away["id"])
+    away_saved = pp.save_profile_rows(
+        [_role_item("Zed", "9", "BPD", 15.0)],
+        saved_from="role_scores",
+        stage_exports=False,
+        reinstate_slots=False,
+    )
+    away_pid = away_saved[0]["id"]
+    pp.set_slot_order_ids("4-3-3", 0, [away_pid])
+
+    pp.set_active_library(home["id"])
+    orig_read = pp._read_slot_depth
+
+    def switch_after_read(library_id=None):
+        data = orig_read(library_id)
+        pp.set_active_library(away["id"])
+        return data
+
+    monkeypatch.setattr(pp, "_read_slot_depth", switch_after_read)
+    pp.set_slot_order_ids("4-3-3", 0, [home_pid])
+    monkeypatch.setattr(pp, "_read_slot_depth", orig_read)
+
+    assert orig_read(home["id"]).get("4-3-3", {}).get("0") == [home_pid]
+    assert orig_read(away["id"]).get("4-3-3", {}).get("0") == [away_pid]
+
+
 def test_match_file_player_by_uid_then_name_club():
     by_uid = {"1844": {"name": "Ada", "club": "CFR"}}
     by_name = {
