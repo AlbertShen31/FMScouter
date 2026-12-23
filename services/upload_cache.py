@@ -316,21 +316,22 @@ def _patch_index_cache(
     limited_tracking_by_nation: list[dict[str, Any]] | None = None,
     player_count: int | None = None,
 ) -> None:
-    index = lib._read_index()
-    changed = False
-    for entry in index:
-        if entry.get("id") == file_id:
-            entry["cache"] = cache_meta
-            if limited_tracking_divisions is not None:
-                entry["limited_tracking_divisions"] = list(limited_tracking_divisions)
-            if limited_tracking_by_nation is not None:
-                entry["limited_tracking_by_nation"] = list(limited_tracking_by_nation)
-            if player_count is not None:
-                entry["player_count"] = int(player_count)
-            changed = True
-            break
-    if changed:
-        lib._write_index(index)
+    with lib._INDEX_LOCK:
+        index = lib._read_index()
+        changed = False
+        for entry in index:
+            if entry.get("id") == file_id:
+                entry["cache"] = cache_meta
+                if limited_tracking_divisions is not None:
+                    entry["limited_tracking_divisions"] = list(limited_tracking_divisions)
+                if limited_tracking_by_nation is not None:
+                    entry["limited_tracking_by_nation"] = list(limited_tracking_by_nation)
+                if player_count is not None:
+                    entry["player_count"] = int(player_count)
+                changed = True
+                break
+        if changed:
+            lib._write_index(index)
 
 
 def _page_needs_cache(entry: dict[str, Any], page: str | None) -> bool:

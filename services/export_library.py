@@ -43,6 +43,9 @@ EXPORT_MODE_MONEYBALL = "moneyball"
 EXPORT_MODE_RAW = "raw"
 
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
+# Save export scores on a background thread while Generate / Uploads mutate
+# the same index.json. Unlocked read-modify-write drops whichever writer loses.
+_INDEX_LOCK = threading.RLock()
 
 
 def is_fmsave_export(entry: dict[str, Any] | None) -> bool:
@@ -101,16 +104,17 @@ def restrict_eligibility_for_raw_export(eligibility: dict[str, Any]) -> dict[str
 def ensure_dirs() -> None:
     UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
     VIEWS_DIR.mkdir(parents=True, exist_ok=True)
-    if not UPLOADS_INDEX_PATH.exists():
-        UPLOADS_INDEX_PATH.write_text("[]\n", encoding="utf-8")
+    with _INDEX_LOCK:
+        if not UPLOADS_INDEX_PATH.exists():
+            _write_index([])
 
 
 def _write_index(entries: list[dict[str, Any]]) -> None:
     UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
-    UPLOADS_INDEX_PATH.write_text(
-        json.dumps(entries, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
+    payload = json.dumps(entries, indent=2, ensure_ascii=False) + "\n"
+    tmp_path = UPLOADS_INDEX_PATH.with_suffix(UPLOADS_INDEX_PATH.suffix + ".tmp")
+    tmp_path.write_text(payload, encoding="utf-8")
+    tmp_path.replace(UPLOADS_INDEX_PATH)
 
 
 def _read_index() -> list[dict[str, Any]]:
@@ -496,9 +500,10 @@ def _pack_sources_ok(entry: dict[str, Any], by_id: dict[str, dict[str, Any]]) ->
 def list_files(*, page: str | None = None) -> list[dict[str, Any]]:
     """Return index entries newest-first. Optional ``page`` filters eligibility."""
     ensure_dirs()
-    raw_index = _read_index()
-    if _backfill_index_player_counts(raw_index):
-        _write_index(raw_index)
+    with _INDEX_LOCK:
+        raw_index = _read_index()
+        if _backfill_index_player_counts(raw_index):
+            _write_index(raw_index)
     by_id = {e.get("id"): e for e in raw_index if e.get("id")}
     entries = []
     for entry in raw_index:
@@ -704,71 +709,72 @@ def save_multi_year_pack(
             "Sources must share Role scores and/or Player stats eligibility."
         )
 
-    index = _read_index()
-    existing = None
-    if pack_id:
-        for entry in index:
-            if entry.get("id") == pack_id:
-                existing = entry
-                break
-        if not existing:
-            raise FileNotFoundError("Multi-year pack not found.")
-        if existing.get("kind") != KIND_MULTI_YEAR:
-            raise ValueError("That id is not a multi-year pack.")
-
     file_id = pack_id or uuid.uuid4().hex[:12]
-    entry = {
-        "id": file_id,
-        "kind": KIND_MULTI_YEAR,
-        "original_name": name,
-        "display_name": name,
-        "user_note": note,
-        "stored_name": "",
-        "saved_at": (
-            existing.get("saved_at")
-            if existing
-            else datetime.now(timezone.utc).isoformat(timespec="seconds")
-        ),
-        "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "size_bytes": 0,
-        "years": year_map,
-        "weights": dict(DEFAULT_YEAR_WEIGHTS),
-        "pages": elig["pages"],
-        "role_scores": elig["role_scores"],
-        "stats": elig["stats"],
-        "squad_finance": False,
-        "has_attributes": elig["has_attributes"],
-        "has_stats": elig["has_stats"],
-        "has_salary": False,
-        "has_fees": False,
-        "has_player_info": elig["has_player_info"],
-        "eligibility_notes": elig["eligibility_notes"],
-    }
     pack_count = unique_player_count_from_sources(
         [fid for fid in year_map.values() if fid],
         {src["id"]: src for src in sources if src.get("id")},
     )
-    if pack_count is not None:
-        entry["player_count"] = pack_count
-    if existing:
-        for i, item in enumerate(index):
-            if item.get("id") == file_id:
-                # Preserve cache meta until recompute overwrites it.
-                if existing.get("cache"):
-                    entry["cache"] = existing["cache"]
-                if existing.get("limited_tracking_divisions") is not None:
-                    entry["limited_tracking_divisions"] = existing[
-                        "limited_tracking_divisions"
-                    ]
-                if existing.get("limited_tracking_by_nation") is not None:
-                    entry["limited_tracking_by_nation"] = existing[
-                        "limited_tracking_by_nation"
-                    ]
-                index[i] = entry
-                break
-    else:
-        index.append(entry)
-    _write_index(index)
+    with _INDEX_LOCK:
+        index = _read_index()
+        existing = None
+        if pack_id:
+            for item in index:
+                if item.get("id") == pack_id:
+                    existing = item
+                    break
+            if not existing:
+                raise FileNotFoundError("Multi-year pack not found.")
+            if existing.get("kind") != KIND_MULTI_YEAR:
+                raise ValueError("That id is not a multi-year pack.")
+
+        entry = {
+            "id": file_id,
+            "kind": KIND_MULTI_YEAR,
+            "original_name": name,
+            "display_name": name,
+            "user_note": note,
+            "stored_name": "",
+            "saved_at": (
+                existing.get("saved_at")
+                if existing
+                else datetime.now(timezone.utc).isoformat(timespec="seconds")
+            ),
+            "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "size_bytes": 0,
+            "years": year_map,
+            "weights": dict(DEFAULT_YEAR_WEIGHTS),
+            "pages": elig["pages"],
+            "role_scores": elig["role_scores"],
+            "stats": elig["stats"],
+            "squad_finance": False,
+            "has_attributes": elig["has_attributes"],
+            "has_stats": elig["has_stats"],
+            "has_salary": False,
+            "has_fees": False,
+            "has_player_info": elig["has_player_info"],
+            "eligibility_notes": elig["eligibility_notes"],
+        }
+        if pack_count is not None:
+            entry["player_count"] = pack_count
+        if existing:
+            for i, item in enumerate(index):
+                if item.get("id") == file_id:
+                    # Preserve cache meta until recompute overwrites it.
+                    if existing.get("cache"):
+                        entry["cache"] = existing["cache"]
+                    if existing.get("limited_tracking_divisions") is not None:
+                        entry["limited_tracking_divisions"] = existing[
+                            "limited_tracking_divisions"
+                        ]
+                    if existing.get("limited_tracking_by_nation") is not None:
+                        entry["limited_tracking_by_nation"] = existing[
+                            "limited_tracking_by_nation"
+                        ]
+                    index[i] = entry
+                    break
+        else:
+            index.append(entry)
+        _write_index(index)
 
     if not recompute:
         return entry
@@ -786,12 +792,13 @@ def save_multi_year_pack(
             "role_scores": False,
             "stats": False,
         }
-        index = _read_index()
-        for item in index:
-            if item.get("id") == file_id:
-                item["cache"] = entry["cache"]
-                break
-        _write_index(index)
+        with _INDEX_LOCK:
+            index = _read_index()
+            for item in index:
+                if item.get("id") == file_id:
+                    item["cache"] = entry["cache"]
+                    break
+            _write_index(index)
     return entry
 
 
@@ -824,12 +831,13 @@ def schedule_upload_compute(file_id: str) -> None:
                 "role_scores": False,
                 "stats": False,
             }
-            index = _read_index()
-            for item in index:
-                if item.get("id") == fid:
-                    item["cache"] = cache
-                    break
-            _write_index(index)
+            with _INDEX_LOCK:
+                index = _read_index()
+                for item in index:
+                    if item.get("id") == fid:
+                        item["cache"] = cache
+                        break
+                _write_index(index)
         finally:
             with _async_compute_lock:
                 _async_compute_ids.discard(fid)
@@ -937,9 +945,10 @@ def save_upload(
             "stats": False,
         }
 
-    index = _read_index()
-    index.append(entry)
-    _write_index(index)
+    with _INDEX_LOCK:
+        index = _read_index()
+        index.append(entry)
+        _write_index(index)
 
     if do_async:
         schedule_upload_compute(file_id)
@@ -971,12 +980,13 @@ def save_upload(
             "stats": False,
         }
         # Persist error status without failing the upload itself.
-        index = _read_index()
-        for item in index:
-            if item.get("id") == file_id:
-                item["cache"] = entry["cache"]
-                break
-        _write_index(index)
+        with _INDEX_LOCK:
+            index = _read_index()
+            for item in index:
+                if item.get("id") == file_id:
+                    item["cache"] = entry["cache"]
+                    break
+            _write_index(index)
     return entry
 
 
@@ -988,70 +998,72 @@ def update_file_meta(
 ) -> dict[str, Any] | None:
     """Rename and/or set a user note for a saved file (metadata only)."""
     ensure_dirs()
-    index = _read_index()
-    updated = None
-    for entry in index:
-        if entry.get("id") != file_id:
-            continue
-        if display_name is not None:
-            name = str(display_name).strip()
-            if not name:
-                raise ValueError("Name cannot be empty.")
-            if len(name) > 120:
-                raise ValueError("Name is too long (max 120 characters).")
-            entry["display_name"] = name
-        if user_note is not None:
-            note = str(user_note).strip()
-            if len(note) > 500:
-                raise ValueError("Note is too long (max 500 characters).")
-            entry["user_note"] = note
-        updated = dict(entry)
-        break
-    if not updated:
-        return None
-    _write_index(index)
+    with _INDEX_LOCK:
+        index = _read_index()
+        updated = None
+        for entry in index:
+            if entry.get("id") != file_id:
+                continue
+            if display_name is not None:
+                name = str(display_name).strip()
+                if not name:
+                    raise ValueError("Name cannot be empty.")
+                if len(name) > 120:
+                    raise ValueError("Name is too long (max 120 characters).")
+                entry["display_name"] = name
+            if user_note is not None:
+                note = str(user_note).strip()
+                if len(note) > 500:
+                    raise ValueError("Note is too long (max 500 characters).")
+                entry["user_note"] = note
+            updated = dict(entry)
+            break
+        if not updated:
+            return None
+        _write_index(index)
     return get_file(file_id) or updated
 
 
 def delete_file(file_id: str) -> bool:
     ensure_dirs()
-    index = _read_index()
-    kept: list[dict[str, Any]] = []
-    removed = None
-    for entry in index:
-        if entry.get("id") == file_id:
-            removed = entry
-        else:
-            kept.append(entry)
-    if not removed:
-        return False
-    # Drop multi-year packs that referenced this source.
-    if not is_multi_year(removed):
-        still: list[dict[str, Any]] = []
-        for entry in kept:
-            if is_multi_year(entry) and file_id in configured_years(entry).values():
-                try:
-                    import services.upload_cache as upload_cache
+    with _INDEX_LOCK:
+        index = _read_index()
+        kept: list[dict[str, Any]] = []
+        removed = None
+        for entry in index:
+            if entry.get("id") == file_id:
+                removed = entry
+            else:
+                kept.append(entry)
+        if not removed:
+            return False
+        # Drop multi-year packs that referenced this source.
+        if not is_multi_year(removed):
+            still: list[dict[str, Any]] = []
+            for entry in kept:
+                if is_multi_year(entry) and file_id in configured_years(entry).values():
+                    try:
+                        import services.upload_cache as upload_cache
 
-                    upload_cache.delete_cache(str(entry.get("id") or ""))
-                except Exception:
-                    pass
-                continue
-            still.append(entry)
-        kept = still
-    stored = removed.get("stored_name") or ""
-    if stored:
-        path = UPLOADS_DIR / stored
-        if path.is_file():
-            path.unlink()
-    try:
-        import services.upload_cache as upload_cache
+                        upload_cache.delete_cache(str(entry.get("id") or ""))
+                    except Exception:
+                        pass
+                    continue
+                still.append(entry)
+            kept = still
+        stored = removed.get("stored_name") or ""
+        if stored:
+            path = UPLOADS_DIR / stored
+            if path.is_file():
+                path.unlink()
+        try:
+            import services.upload_cache as upload_cache
 
-        upload_cache.delete_cache(file_id)
-    except Exception:
-        pass
-    _write_index(kept)
-    return True
+            upload_cache.delete_cache(file_id)
+        except Exception:
+            pass
+        _write_index(kept)
+        return True
 
 
 def preview_delete(file_ids: list[str] | None) -> dict[str, list[dict[str, Any]]]:
