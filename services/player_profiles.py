@@ -1105,7 +1105,7 @@ def remove_from_slot_depth(
     if entry and not profile_used_in_formation_slots(
         pack, pid, except_slot=slot_index, library_id=lid
     ):
-        popped = pop_profile(pid)
+        popped = pop_profile(pid, library_id=lid)
         if popped:
             snapshot = popped
             deleted_from_table = True
@@ -1171,7 +1171,7 @@ def delete_profile_with_slot_cleanup(
                 ).strip(),
             }
         )
-    popped = pop_profile(pid)
+    popped = pop_profile(pid, library_id=lid)
     if not popped:
         return None
     primary = slot_refs[0] if slot_refs else None
@@ -1203,7 +1203,7 @@ def restore_to_slot_depth(item: dict[str, Any]) -> list[dict[str, Any]]:
         return []
     lid = _resolve_library_id()
     if item.get("deleted_from_table"):
-        restored = restore_profiles_at_depth_bottom(entries)
+        restored = restore_profiles_at_depth_bottom(entries, library_id=lid)
     else:
         restored = []
         for raw in entries:
@@ -1212,7 +1212,9 @@ def restore_to_slot_depth(item: dict[str, Any]) -> list[dict[str, Any]]:
             pid = str(raw.get("id") or "").strip()
             live = get_profile(pid, lid) if pid else None
             if live is None:
-                restored.extend(restore_profiles_at_depth_bottom([raw]))
+                restored.extend(
+                    restore_profiles_at_depth_bottom([raw], library_id=lid)
+                )
             else:
                 restored.append(dict(live))
     if not restored:
@@ -1262,12 +1264,14 @@ def auto_rank_slot_by_score(
     formation_id: str | None,
     slot_index: int | str,
     role_column: str,
+    *,
+    library_id: str | None = None,
 ) -> int:
     """Reorder one slot’s current depth by Score (then Ovr); do not re-add removals."""
     role = str(role_column or "").strip()
     if not role:
         return 0
-    lid = _resolve_library_id()
+    lid = _resolve_library_id(library_id)
     current_ids = get_slot_order_ids(
         formation_id, slot_index, role, seed=True, library_id=lid
     )
@@ -2466,15 +2470,20 @@ def replace_profiles_from_saved_file(
 
     settings = us.normalize(settings)
     source_label = lib.display_label(entry)
-    if not list_role_profiles() and not list_percentile_profiles():
+    # Pin the library for the whole refresh. Scoring can take long enough for a
+    # Profiles library switch to land the upsert on the newly active pack.
+    library_id = _resolve_library_id()
+    if not list_role_profiles(library_id) and not list_percentile_profiles(library_id):
         raise ValueError("No saved profiles to update.")
 
-    meta = get_library()
+    meta = get_library(library_id)
     formation_id = str((meta or {}).get("formation_id") or "").strip()
-    active_ids = profile_ids_in_slot_depth(formation_id=formation_id or None)
+    active_ids = profile_ids_in_slot_depth(
+        library_id=library_id, formation_id=formation_id or None
+    )
     role_entries = [
         prof
-        for prof in list_role_profiles()
+        for prof in list_role_profiles(library_id)
         if str(prof.get("id") or "").strip() in active_ids
     ]
     active_name_keys = {
@@ -2484,7 +2493,7 @@ def replace_profiles_from_saved_file(
     }
     pct_entries = [
         prof
-        for prof in list_percentile_profiles()
+        for prof in list_percentile_profiles(library_id)
         if _norm_player_name(profile_identity(prof)[0]) in active_name_keys
     ]
     if not role_entries and not pct_entries:
@@ -2674,6 +2683,7 @@ def replace_profiles_from_saved_file(
         items,
         saved_from=saved_from,
         source_label=source_label,
+        library_id=library_id,
         reinstate_slots=False,
         stage_exports=False,
         touch_saved_at=False,
@@ -2864,16 +2874,18 @@ def _save_profile_rows_locked(
     return saved
 
 
-def delete_profile(profile_id: str) -> bool:
-    return bool(pop_profile(profile_id))
+def delete_profile(profile_id: str, library_id: str | None = None) -> bool:
+    return bool(pop_profile(profile_id, library_id=library_id))
 
 
-def pop_profile(profile_id: str) -> dict[str, Any] | None:
+def pop_profile(
+    profile_id: str, library_id: str | None = None
+) -> dict[str, Any] | None:
     """Remove one profile and return a copy for undo."""
     pid = str(profile_id or "").strip()
     if not pid:
         return None
-    library_id = _resolve_library_id()
+    library_id = _resolve_library_id(library_id)
     with _INDEX_LOCK:
         return _pop_profile_locked(pid, library_id)
 
@@ -2896,11 +2908,14 @@ def _pop_profile_locked(pid: str, library_id: str) -> dict[str, Any] | None:
     return removed
 
 
-def restore_profiles_at_depth_bottom(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def restore_profiles_at_depth_bottom(
+    entries: list[dict[str, Any]],
+    library_id: str | None = None,
+) -> list[dict[str, Any]]:
     """Re-insert profiles and place each at the bottom of its role depth chart."""
     if not entries:
         return []
-    library_id = _resolve_library_id()
+    library_id = _resolve_library_id(library_id)
     with _INDEX_LOCK:
         return _restore_profiles_at_depth_bottom_locked(entries, library_id)
 
