@@ -735,6 +735,7 @@ def get_slot_order_ids(
     role_column: str,
     *,
     seed: bool = True,
+    library_id: str | None = None,
 ) -> list[str]:
     """Return ordered profile ids for one formation slot (empty when first opened)."""
     pack = str(formation_id or "").strip()
@@ -743,58 +744,67 @@ def get_slot_order_ids(
     if not pack or not role or key == "" or key == _SLOT_EXCLUDED_KEY:
         return [
             str(entry.get("id") or "")
-            for entry in ordered_profiles_for_role(role)
+            for entry in ordered_profiles_for_role(role, library_id=library_id)
             if str(entry.get("id") or "")
         ]
-    store = _read_slot_depth()
-    pack_map = store.get(pack) if isinstance(store.get(pack), dict) else {}
-    raw = pack_map.get(key)
-    if isinstance(raw, list):
-        # Only keep profiles that still exist *and* match this slot's role.
-        # Stale ids from older non-bucket hybrids (e.g. CHM+WCM-OOP on an
-        # AM-CHM+WCM-OOP slot) used to linger in the list and confuse depth
-        # order / Refresh for shared RAM/LAM-style slots.
-        by_id = {
-            str(entry.get("id") or "").strip(): entry
-            for entry in list_role_profiles()
-            if str(entry.get("id") or "").strip()
-        }
-        cleaned = [
-            pid
-            for pid in (str(item or "").strip() for item in raw)
-            if pid and _entry_role(by_id.get(pid) or {}) == role
-        ]
-        if cleaned != [str(item or "").strip() for item in raw if str(item or "").strip()]:
-            pack_map = dict(pack_map)
-            pack_map[key] = cleaned
-            store[pack] = pack_map
-            _write_slot_depth(store)
-        return cleaned
-    if not seed:
+    # Pin the library for the whole read/cleanup/write. Dash is threaded, so a
+    # library switch mid-call must not clean this slot against another pack or
+    # write the result into the newly active library.
+    lid = _resolve_library_id(library_id)
+    with _INDEX_LOCK:
+        store = _read_slot_depth(lid)
+        pack_map = store.get(pack) if isinstance(store.get(pack), dict) else {}
+        raw = pack_map.get(key)
+        if isinstance(raw, list):
+            # Only keep profiles that still exist *and* match this slot's role.
+            # Stale ids from older non-bucket hybrids (e.g. CHM+WCM-OOP on an
+            # AM-CHM+WCM-OOP slot) used to linger in the list and confuse depth
+            # order / Refresh for shared RAM/LAM-style slots.
+            by_id = {
+                str(entry.get("id") or "").strip(): entry
+                for entry in list_role_profiles(lid)
+                if str(entry.get("id") or "").strip()
+            }
+            cleaned = [
+                pid
+                for pid in (str(item or "").strip() for item in raw)
+                if pid and _entry_role(by_id.get(pid) or {}) == role
+            ]
+            if cleaned != [str(item or "").strip() for item in raw if str(item or "").strip()]:
+                pack_map = dict(pack_map)
+                pack_map[key] = cleaned
+                store[pack] = pack_map
+                _write_slot_depth(store, lid)
+            return cleaned
+        if not seed:
+            return []
+        pack_map = dict(pack_map)
+        pack_map[key] = []
+        store[pack] = pack_map
+        _write_slot_depth(store, lid)
         return []
-    pack_map = dict(pack_map)
-    pack_map[key] = []
-    store[pack] = pack_map
-    _write_slot_depth(store)
-    return []
 
 
 def set_slot_order_ids(
     formation_id: str | None,
     slot_index: int | str,
     ordered_profile_ids: list[str],
+    *,
+    library_id: str | None = None,
 ) -> None:
     pack = str(formation_id or "").strip()
     key = _slot_key(slot_index)
     if not pack or key == "" or key == _SLOT_EXCLUDED_KEY:
         return
-    store = _read_slot_depth()
-    pack_map = dict(store.get(pack) or {}) if isinstance(store.get(pack), dict) else {}
-    pack_map[key] = [
-        str(pid).strip() for pid in ordered_profile_ids if str(pid or "").strip()
-    ]
-    store[pack] = pack_map
-    _write_slot_depth(store)
+    lid = _resolve_library_id(library_id)
+    with _INDEX_LOCK:
+        store = _read_slot_depth(lid)
+        pack_map = dict(store.get(pack) or {}) if isinstance(store.get(pack), dict) else {}
+        pack_map[key] = [
+            str(pid).strip() for pid in ordered_profile_ids if str(pid or "").strip()
+        ]
+        store[pack] = pack_map
+        _write_slot_depth(store, lid)
 
 
 def _utc_now_iso() -> str:
@@ -823,13 +833,16 @@ def _slot_excluded_map(pack_map: dict[str, Any]) -> dict[str, dict[str, str]]:
 def get_slot_excluded_at(
     formation_id: str | None,
     slot_index: int | str,
+    *,
+    library_id: str | None = None,
 ) -> dict[str, str]:
     """Return profile_id → excluded_at for one slot (removed until restore / re-export)."""
     pack = str(formation_id or "").strip()
     key = _slot_key(slot_index)
     if not pack or key == "" or key == _SLOT_EXCLUDED_KEY:
         return {}
-    store = _read_slot_depth()
+    lid = _resolve_library_id(library_id)
+    store = _read_slot_depth(lid)
     pack_map = store.get(pack) if isinstance(store.get(pack), dict) else {}
     return dict(_slot_excluded_map(pack_map).get(key) or {})
 
@@ -838,37 +851,44 @@ def _write_slot_excluded_map(
     formation_id: str | None,
     slot_index: int | str,
     times: dict[str, str],
+    *,
+    library_id: str | None = None,
 ) -> None:
     pack = str(formation_id or "").strip()
     key = _slot_key(slot_index)
     if not pack or key == "" or key == _SLOT_EXCLUDED_KEY:
         return
-    store = _read_slot_depth()
-    pack_map = dict(store.get(pack) or {}) if isinstance(store.get(pack), dict) else {}
-    excluded = _slot_excluded_map(pack_map)
-    cleaned = {
-        pid: at
-        for pid, at in times.items()
-        if str(pid or "").strip() and str(at or "").strip()
-    }
-    if cleaned:
-        excluded[key] = cleaned
-    else:
-        excluded.pop(key, None)
-    if excluded:
-        pack_map[_SLOT_EXCLUDED_KEY] = excluded
-    else:
-        pack_map.pop(_SLOT_EXCLUDED_KEY, None)
-    store[pack] = pack_map
-    _write_slot_depth(store)
+    lid = _resolve_library_id(library_id)
+    with _INDEX_LOCK:
+        store = _read_slot_depth(lid)
+        pack_map = dict(store.get(pack) or {}) if isinstance(store.get(pack), dict) else {}
+        excluded = _slot_excluded_map(pack_map)
+        cleaned = {
+            pid: at
+            for pid, at in times.items()
+            if str(pid or "").strip() and str(at or "").strip()
+        }
+        if cleaned:
+            excluded[key] = cleaned
+        else:
+            excluded.pop(key, None)
+        if excluded:
+            pack_map[_SLOT_EXCLUDED_KEY] = excluded
+        else:
+            pack_map.pop(_SLOT_EXCLUDED_KEY, None)
+        store[pack] = pack_map
+        _write_slot_depth(store, lid)
 
 
 def mark_slot_excluded(
     formation_id: str | None,
     slot_index: int | str,
     profile_ids: list[str],
+    *,
+    library_id: str | None = None,
 ) -> None:
-    times = get_slot_excluded_at(formation_id, slot_index)
+    lid = _resolve_library_id(library_id)
+    times = get_slot_excluded_at(formation_id, slot_index, library_id=lid)
     now = _utc_now_iso()
     changed = False
     for raw in profile_ids:
@@ -878,15 +898,18 @@ def mark_slot_excluded(
         times[pid] = now
         changed = True
     if changed:
-        _write_slot_excluded_map(formation_id, slot_index, times)
+        _write_slot_excluded_map(formation_id, slot_index, times, library_id=lid)
 
 
 def clear_slot_excluded(
     formation_id: str | None,
     slot_index: int | str,
     profile_ids: list[str],
+    *,
+    library_id: str | None = None,
 ) -> None:
-    times = get_slot_excluded_at(formation_id, slot_index)
+    lid = _resolve_library_id(library_id)
+    times = get_slot_excluded_at(formation_id, slot_index, library_id=lid)
     if not times:
         return
     next_times = dict(times)
@@ -897,7 +920,7 @@ def clear_slot_excluded(
             next_times.pop(pid, None)
             changed = True
     if changed:
-        _write_slot_excluded_map(formation_id, slot_index, next_times)
+        _write_slot_excluded_map(formation_id, slot_index, next_times, library_id=lid)
 
 
 def _still_excluded_ids(
@@ -981,6 +1004,7 @@ def ordered_profiles_for_slot(
     foot_left: str | None = None,
     foot_right: str | None = None,
     foot_thresholds=None,
+    library_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """Profiles for one formation slot in that slot’s depth order.
 
@@ -993,8 +1017,11 @@ def ordered_profiles_for_slot(
     from services.formations import FOOT_REQ_NONE, _normalize_foot_req
 
     role = str(role_column or "").strip()
-    ids = get_slot_order_ids(formation_id, slot_index, role, seed=True)
-    source = entries if entries is not None else list_role_profiles()
+    lid = library_id
+    ids = get_slot_order_ids(
+        formation_id, slot_index, role, seed=True, library_id=lid
+    )
+    source = entries if entries is not None else list_role_profiles(lid)
     by_id = {
         str(entry.get("id") or ""): entry
         for entry in source
@@ -1024,12 +1051,13 @@ def profile_used_in_formation_slots(
     profile_id: str,
     *,
     except_slot: int | str | None = None,
+    library_id: str | None = None,
 ) -> bool:
     pack = str(formation_id or "").strip()
     pid = str(profile_id or "").strip()
     if not pack or not pid:
         return False
-    store = _read_slot_depth()
+    store = _read_slot_depth(library_id)
     pack_map = store.get(pack) if isinstance(store.get(pack), dict) else {}
     skip = _slot_key(except_slot) if except_slot is not None else None
     for key, ids in pack_map.items():
@@ -1061,20 +1089,21 @@ def remove_from_slot_depth(
     pid = str(profile_id or "").strip()
     if not pack or not role or not pid:
         return None
-    entry = get_profile(pid)
+    lid = _resolve_library_id()
+    entry = get_profile(pid, lid)
     if not entry or _entry_role(entry) != role:
         # Still allow removing a stale id from the slot list.
         entry = None
-    ids = get_slot_order_ids(pack, slot_index, role, seed=True)
+    ids = get_slot_order_ids(pack, slot_index, role, seed=True, library_id=lid)
     if pid not in ids:
         return None
     next_ids = [item for item in ids if item != pid]
-    set_slot_order_ids(pack, slot_index, next_ids)
-    mark_slot_excluded(pack, slot_index, [pid])
+    set_slot_order_ids(pack, slot_index, next_ids, library_id=lid)
+    mark_slot_excluded(pack, slot_index, [pid], library_id=lid)
     deleted_from_table = False
     snapshot = dict(entry) if entry else {"id": pid, "role_column": role}
     if entry and not profile_used_in_formation_slots(
-        pack, pid, except_slot=slot_index
+        pack, pid, except_slot=slot_index, library_id=lid
     ):
         popped = pop_profile(pid)
         if popped:
@@ -1102,7 +1131,8 @@ def delete_profile_with_slot_cleanup(
     pid = str(profile_id or "").strip()
     if not pid:
         return None
-    entry = get_profile(pid)
+    lid = _resolve_library_id()
+    entry = get_profile(pid, lid)
     if not entry:
         return None
     role = _entry_role(entry)
@@ -1118,13 +1148,18 @@ def delete_profile_with_slot_cleanup(
             slot_index = slot["index"]
         except KeyError:
             continue
-        ids = get_slot_order_ids(pack, slot_index, slot_role, seed=True)
+        ids = get_slot_order_ids(
+            pack, slot_index, slot_role, seed=True, library_id=lid
+        )
         if pid not in ids:
             continue
         set_slot_order_ids(
-            pack, slot_index, [item for item in ids if item != pid]
+            pack,
+            slot_index,
+            [item for item in ids if item != pid],
+            library_id=lid,
         )
-        mark_slot_excluded(pack, slot_index, [pid])
+        mark_slot_excluded(pack, slot_index, [pid], library_id=lid)
         slot_refs.append(
             {
                 "slot": int(_slot_key(slot_index))
@@ -1166,6 +1201,7 @@ def restore_to_slot_depth(item: dict[str, Any]) -> list[dict[str, Any]]:
     entries = list(item.get("entries") or [])
     if not entries:
         return []
+    lid = _resolve_library_id()
     if item.get("deleted_from_table"):
         restored = restore_profiles_at_depth_bottom(entries)
     else:
@@ -1174,7 +1210,7 @@ def restore_to_slot_depth(item: dict[str, Any]) -> list[dict[str, Any]]:
             if not isinstance(raw, dict):
                 continue
             pid = str(raw.get("id") or "").strip()
-            live = get_profile(pid) if pid else None
+            live = get_profile(pid, lid) if pid else None
             if live is None:
                 restored.extend(restore_profiles_at_depth_bottom([raw]))
             else:
@@ -1199,7 +1235,9 @@ def restore_to_slot_depth(item: dict[str, Any]) -> list[dict[str, Any]]:
             continue
         foot_left, foot_right = _formation_slot_foot_reqs(pack, ref_slot)
         thresholds = _slot_foot_thresholds()
-        ids = get_slot_order_ids(pack, ref_slot, ref_role, seed=True)
+        ids = get_slot_order_ids(
+            pack, ref_slot, ref_role, seed=True, library_id=lid
+        )
         restored_ids: list[str] = []
         for entry in restored:
             pid = str(entry.get("id") or "").strip()
@@ -1215,8 +1253,8 @@ def restore_to_slot_depth(item: dict[str, Any]) -> list[dict[str, Any]]:
             ids = [item_id for item_id in ids if item_id != pid]
             ids.append(pid)
             restored_ids.append(pid)
-        set_slot_order_ids(pack, ref_slot, ids)
-        clear_slot_excluded(pack, ref_slot, restored_ids)
+        set_slot_order_ids(pack, ref_slot, ids, library_id=lid)
+        clear_slot_excluded(pack, ref_slot, restored_ids, library_id=lid)
     return restored
 
 
@@ -1229,10 +1267,13 @@ def auto_rank_slot_by_score(
     role = str(role_column or "").strip()
     if not role:
         return 0
-    current_ids = get_slot_order_ids(formation_id, slot_index, role, seed=True)
+    lid = _resolve_library_id()
+    current_ids = get_slot_order_ids(
+        formation_id, slot_index, role, seed=True, library_id=lid
+    )
     by_id = {
         str(entry.get("id") or "").strip(): entry
-        for entry in list_role_profiles()
+        for entry in list_role_profiles(lid)
         if _entry_role(entry) == role and str(entry.get("id") or "").strip()
     }
     ordered = sorted(
@@ -1240,7 +1281,7 @@ def auto_rank_slot_by_score(
         key=_score_name_sort_key,
     )
     ids = [str(entry.get("id") or "") for entry in ordered if entry.get("id")]
-    set_slot_order_ids(formation_id, slot_index, ids)
+    set_slot_order_ids(formation_id, slot_index, ids, library_id=lid)
     return len(ids)
 
 
@@ -1252,6 +1293,7 @@ def _export_pending_handled_on_slots(
     slots: list[dict[str, Any]],
     entries_by_id: dict[str, dict[str, Any]],
     foot_thresholds=None,
+    library_id: str | None = None,
 ) -> bool:
     """True when a staged export is on or excluded from every matching slot."""
     pid = str(profile_id or "").strip()
@@ -1283,10 +1325,14 @@ def _export_pending_handled_on_slots(
         ):
             continue
         foot_eligible = True
-        current = get_slot_order_ids(formation_id, slot_index, role, seed=True)
+        current = get_slot_order_ids(
+            formation_id, slot_index, role, seed=True, library_id=library_id
+        )
         if pid in current:
             continue
-        excluded_at = get_slot_excluded_at(formation_id, slot_index)
+        excluded_at = get_slot_excluded_at(
+            formation_id, slot_index, library_id=library_id
+        )
         still_excluded = _still_excluded_ids(excluded_at, entries_by_id)
         if pid in still_excluded:
             continue
@@ -1321,7 +1367,7 @@ def sync_formation_depth_from_exports(
     if not pending:
         return 0
 
-    role_profiles = list_role_profiles()
+    role_profiles = list_role_profiles(lid)
     by_id = {
         str(entry.get("id") or "").strip(): entry
         for entry in role_profiles
@@ -1341,7 +1387,9 @@ def sync_formation_depth_from_exports(
         if not role:
             continue
 
-        current = get_slot_order_ids(pack, slot_index, role, seed=True)
+        current = get_slot_order_ids(
+            pack, slot_index, role, seed=True, library_id=lid
+        )
         kept = [
             pid
             for pid in current
@@ -1354,13 +1402,13 @@ def sync_formation_depth_from_exports(
             )
         ]
         present = set(kept)
-        excluded_at = get_slot_excluded_at(pack, slot_index)
+        excluded_at = get_slot_excluded_at(pack, slot_index, library_id=lid)
         still_excluded = _still_excluded_ids(excluded_at, by_id)
         if set(excluded_at) != still_excluded:
             pruned = {
                 pid: excluded_at[pid] for pid in still_excluded if pid in excluded_at
             }
-            _write_slot_excluded_map(pack, slot_index, pruned)
+            _write_slot_excluded_map(pack, slot_index, pruned, library_id=lid)
 
         staged_entries: list[dict[str, Any]] = []
         for item in pending:
@@ -1390,7 +1438,7 @@ def sync_formation_depth_from_exports(
         ]
         new_ids = kept + append_ids
         if new_ids != current:
-            set_slot_order_ids(pack, slot_index, new_ids)
+            set_slot_order_ids(pack, slot_index, new_ids, library_id=lid)
         if append_ids:
             total_added += len(append_ids)
 
@@ -1404,6 +1452,7 @@ def sync_formation_depth_from_exports(
             slots=slots,
             entries_by_id=by_id,
             foot_thresholds=foot_thresholds,
+            library_id=lid,
         )
     ]
     if len(remaining) != len(pending):
@@ -1425,54 +1474,55 @@ def reinstate_exported_profile_on_slots(
     if not pid:
         return 0
     lid = _resolve_library_id(library_id)
-    entry = get_profile(pid)
-    store = _read_slot_depth(lid)
+    entry = get_profile(pid, lid)
     thresholds = _slot_foot_thresholds()
     changed = 0
-    for pack, raw_map in list(store.items()):
-        if not isinstance(raw_map, dict):
-            continue
-        excluded = _slot_excluded_map(raw_map)
-        touched_slots = [key for key, times in excluded.items() if pid in times]
-        if not touched_slots:
-            continue
-        pack_map = dict(raw_map)
-        excluded = _slot_excluded_map(pack_map)
-        for slot_key in touched_slots:
-            times = dict(excluded.get(slot_key) or {})
-            if pid not in times:
+    with _INDEX_LOCK:
+        store = _read_slot_depth(lid)
+        for pack, raw_map in list(store.items()):
+            if not isinstance(raw_map, dict):
                 continue
-            times.pop(pid, None)
-            if times:
-                excluded[slot_key] = times
-            else:
-                excluded.pop(slot_key, None)
-            foot_left, foot_right = _formation_slot_foot_reqs(pack, slot_key)
-            if not profile_matches_slot_foot(
-                entry,
-                foot_left=foot_left,
-                foot_right=foot_right,
-                thresholds=thresholds,
-            ):
+            excluded = _slot_excluded_map(raw_map)
+            touched_slots = [key for key, times in excluded.items() if pid in times]
+            if not touched_slots:
+                continue
+            pack_map = dict(raw_map)
+            excluded = _slot_excluded_map(pack_map)
+            for slot_key in touched_slots:
+                times = dict(excluded.get(slot_key) or {})
+                if pid not in times:
+                    continue
+                times.pop(pid, None)
+                if times:
+                    excluded[slot_key] = times
+                else:
+                    excluded.pop(slot_key, None)
+                foot_left, foot_right = _formation_slot_foot_reqs(pack, slot_key)
+                if not profile_matches_slot_foot(
+                    entry,
+                    foot_left=foot_left,
+                    foot_right=foot_right,
+                    thresholds=thresholds,
+                ):
+                    changed += 1
+                    continue
+                raw_ids = pack_map.get(slot_key)
+                ids = (
+                    [str(item).strip() for item in raw_ids if str(item or "").strip()]
+                    if isinstance(raw_ids, list)
+                    else []
+                )
+                if pid not in ids:
+                    ids.append(pid)
+                pack_map[slot_key] = ids
                 changed += 1
-                continue
-            raw_ids = pack_map.get(slot_key)
-            ids = (
-                [str(item).strip() for item in raw_ids if str(item or "").strip()]
-                if isinstance(raw_ids, list)
-                else []
-            )
-            if pid not in ids:
-                ids.append(pid)
-            pack_map[slot_key] = ids
-            changed += 1
-        if excluded:
-            pack_map[_SLOT_EXCLUDED_KEY] = excluded
-        else:
-            pack_map.pop(_SLOT_EXCLUDED_KEY, None)
-        store[str(pack)] = pack_map
-    if changed:
-        _write_slot_depth(store, lid)
+            if excluded:
+                pack_map[_SLOT_EXCLUDED_KEY] = excluded
+            else:
+                pack_map.pop(_SLOT_EXCLUDED_KEY, None)
+            store[str(pack)] = pack_map
+        if changed:
+            _write_slot_depth(store, lid)
     return changed
 
 
@@ -2637,33 +2687,44 @@ def replace_profiles_from_saved_file(
     }
 
 
-def list_profiles() -> list[dict[str, Any]]:
-    if not active_library_id():
+def list_profiles(library_id: str | None = None) -> list[dict[str, Any]]:
+    if library_id is None:
+        if not active_library_id():
+            return []
+        lid = None
+    else:
+        lid = normalize_library_id(library_id)
+        if not lid:
+            return []
+    try:
+        entries = _read_index(lid)
+    except ValueError:
         return []
-    entries = _read_index()
     entries.sort(key=lambda item: item.get("saved_at") or "", reverse=True)
     return entries
 
 
-def list_role_profiles() -> list[dict[str, Any]]:
+def list_role_profiles(library_id: str | None = None) -> list[dict[str, Any]]:
     return [
         entry
-        for entry in list_profiles()
+        for entry in list_profiles(library_id)
         if entry.get("role_column") or (entry.get("row") or {}).get("Role")
     ]
 
 
-def list_percentile_profiles() -> list[dict[str, Any]]:
+def list_percentile_profiles(library_id: str | None = None) -> list[dict[str, Any]]:
     """Stats / percentile snapshots (no role_column)."""
     return [
         entry
-        for entry in list_profiles()
+        for entry in list_profiles(library_id)
         if not entry.get("role_column") and not (entry.get("row") or {}).get("Role")
     ]
 
 
-def get_profile(profile_id: str) -> dict[str, Any] | None:
-    for entry in list_profiles():
+def get_profile(
+    profile_id: str, library_id: str | None = None
+) -> dict[str, Any] | None:
+    for entry in list_profiles(library_id):
         if entry.get("id") == profile_id:
             return entry
     return None
@@ -2831,7 +2892,7 @@ def _pop_profile_locked(pid: str, library_id: str) -> dict[str, Any] | None:
     _write_index(kept, library_id)
     role = _entry_role(removed)
     if role:
-        compact_depth_ranks(role)
+        compact_depth_ranks(role, library_id=library_id)
     return removed
 
 
@@ -2899,7 +2960,7 @@ def _restore_profiles_at_depth_bottom_locked(
     if restored:
         _write_index(index, library_id)
     for role, append_ids in bottom_by_role.items():
-        ordered = ordered_profiles_for_role(role)
+        ordered = ordered_profiles_for_role(role, library_id=library_id)
         ids = [
             str(entry.get("id") or "")
             for entry in ordered
@@ -2908,7 +2969,7 @@ def _restore_profiles_at_depth_bottom_locked(
         for pid in append_ids:
             if pid and pid not in ids:
                 ids.append(pid)
-        set_depth_ranks(role, ids)
+        set_depth_ranks(role, ids, library_id=library_id)
     return restored
 
 
@@ -2958,12 +3019,13 @@ def ordered_profiles_for_role(
     role_column: str,
     *,
     entries: list[dict[str, Any]] | None = None,
+    library_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """Ranked profiles first (by depth_rank), then unranked by Score desc."""
     role = str(role_column or "").strip()
     if not role:
         return []
-    source = entries if entries is not None else list_role_profiles()
+    source = entries if entries is not None else list_role_profiles(library_id)
     role_entries = [entry for entry in source if _entry_role(entry) == role]
     ranked: list[tuple[int, dict[str, Any]]] = []
     unranked: list[dict[str, Any]] = []
@@ -2978,14 +3040,19 @@ def ordered_profiles_for_role(
     return [entry for _rank, entry in ranked] + unranked
 
 
-def set_depth_ranks(role_column: str, ordered_profile_ids: list[str]) -> None:
+def set_depth_ranks(
+    role_column: str,
+    ordered_profile_ids: list[str],
+    *,
+    library_id: str | None = None,
+) -> None:
     """Rewrite contiguous 1…n for ``role_column``; clear ranks for omitted ids."""
     role = str(role_column or "").strip()
     if not role:
         return
     ordered_ids = [str(pid).strip() for pid in ordered_profile_ids if str(pid or "").strip()]
     id_to_rank = {pid: index + 1 for index, pid in enumerate(ordered_ids)}
-    library_id = _resolve_library_id()
+    library_id = _resolve_library_id(library_id)
     with _INDEX_LOCK:
         index = _read_index(library_id)
         for entry in index:
@@ -2999,49 +3066,60 @@ def set_depth_ranks(role_column: str, ordered_profile_ids: list[str]) -> None:
         _write_index(index, library_id)
 
 
-def compact_depth_ranks(role_column: str) -> None:
+def compact_depth_ranks(
+    role_column: str, *, library_id: str | None = None
+) -> None:
     """Renumber existing ranked entries for a role to contiguous 1…n."""
     role = str(role_column or "").strip()
     if not role:
         return
+    lid = _resolve_library_id(library_id)
     ranked = [
         entry
-        for entry in list_role_profiles()
+        for entry in list_role_profiles(lid)
         if _entry_role(entry) == role and _parse_depth_rank(entry) is not None
     ]
     if not ranked:
         return
     ranked.sort(key=lambda entry: (_parse_depth_rank(entry) or 0, *_score_name_sort_key(entry)))
-    set_depth_ranks(role, [str(entry.get("id") or "") for entry in ranked])
+    set_depth_ranks(
+        role, [str(entry.get("id") or "") for entry in ranked], library_id=lid
+    )
 
 
-def auto_rank_role_by_score(role_column: str) -> int:
+def auto_rank_role_by_score(
+    role_column: str, *, library_id: str | None = None
+) -> int:
     """Set depth_rank 1…n by Score desc, then overall % desc, then name."""
     role = str(role_column or "").strip()
     if not role:
         return 0
-    entries = [entry for entry in list_role_profiles() if _entry_role(entry) == role]
+    lid = _resolve_library_id(library_id)
+    entries = [entry for entry in list_role_profiles(lid) if _entry_role(entry) == role]
     if not entries:
         return 0
     ordered = sorted(entries, key=_score_name_sort_key)
-    set_depth_ranks(role, [str(entry.get("id") or "") for entry in ordered])
+    set_depth_ranks(
+        role, [str(entry.get("id") or "") for entry in ordered], library_id=lid
+    )
     return len(ordered)
 
 
 def auto_rank_all_roles_by_score(role_columns: list[str] | None = None) -> int:
+    lid = _resolve_library_id()
     if role_columns is not None:
         roles = [str(role).strip() for role in role_columns if str(role or "").strip()]
     else:
         roles = sorted(
             {
                 role
-                for entry in list_role_profiles()
+                for entry in list_role_profiles(lid)
                 if (role := _entry_role(entry))
             }
         )
     total = 0
     for role in roles:
-        total += auto_rank_role_by_score(role)
+        total += auto_rank_role_by_score(role, library_id=lid)
     return total
 
 
