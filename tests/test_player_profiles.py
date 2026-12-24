@@ -288,6 +288,207 @@ def test_set_slot_order_ids_pins_library_across_switch(tmp_path, monkeypatch):
     assert orig_read(away["id"]).get("4-3-3", {}).get("0") == [away_pid]
 
 
+def _role_item_with_stats(name: str, uid: str, role: str, score: float):
+    item = _role_item(name, uid, role, score)
+    item["player"] = {"name": name, "unique_id": uid, "club": "City"}
+    item["stats_player"] = {
+        "name": name,
+        "unique_id": uid,
+        "best_pos": "D (C)",
+        "position": "D (C)",
+        "minutes": 900,
+        "pos_group": "def",
+        "stats": {"tackles": 2.0},
+    }
+    return item
+
+
+def test_replace_from_file_keeps_other_library_after_switch(tmp_path, monkeypatch):
+    _isolate_profiles(monkeypatch, tmp_path)
+    home = pp.create_library("Home", "4-3-3")
+    away = pp.create_library("Away", "4-3-3", activate=False)
+
+    pp.set_active_library(home["id"])
+    home_saved = pp.save_profile_rows(
+        [_role_item_with_stats("Ada", "1", "BPD", 14.0)],
+        saved_from="role_scores",
+        stage_exports=False,
+        reinstate_slots=False,
+    )
+    pp.set_slot_order_ids("4-3-3", 0, [home_saved[0]["id"]])
+
+    pp.set_active_library(away["id"])
+    away_saved = pp.save_profile_rows(
+        [_role_item_with_stats("Ada", "1", "BPD", 11.0)],
+        saved_from="role_scores",
+        stage_exports=False,
+        reinstate_slots=False,
+    )
+    pp.set_slot_order_ids("4-3-3", 0, [away_saved[0]["id"]])
+    pp.set_active_library(home["id"])
+
+    monkeypatch.setattr(
+        pp.lib, "get_file", lambda fid: {"id": fid, "pages": ["stats"], "name": "file.csv"}
+    )
+    monkeypatch.setattr(pp.lib, "file_eligible_for", lambda fid, page: True)
+    monkeypatch.setattr(pp.lib, "display_label", lambda entry: "file.csv")
+    monkeypatch.setattr(pp.lib, "list_limited_tracking_divisions", lambda file_id=None: [])
+
+    def switch_during_score(file_id, *, role_ids, combos, settings):
+        pp.set_active_library(away["id"])
+        players = [{"name": "Ada", "unique_id": "1", "club": "City"}]
+        scored = [
+            {
+                "Name": "Ada",
+                "Unique ID": "1",
+                "Club": "City",
+                "BPD": 18.5,
+                "Score": 18.5,
+                "overall": 90,
+            }
+        ]
+        return players, scored
+
+    monkeypatch.setattr(pp, "_load_role_score_bundle", switch_during_score)
+    monkeypatch.setattr(
+        pp,
+        "load_stats_players_for_file",
+        lambda file_id, compute_if_missing=True: [
+            {
+                "name": "Ada",
+                "unique_id": "1",
+                "club": "City",
+                "best_pos": "D (C)",
+                "position": "D (C)",
+                "minutes": 900,
+                "pos_group": "def",
+                "stats": {"tackles": 3.0},
+            }
+        ],
+    )
+
+    result = pp.replace_profiles_from_saved_file("file-1", settings={})
+    assert result["updated"] == 1
+    home_scores = [
+        (entry.get("row") or {}).get("Score") for entry in pp._read_index(home["id"])
+    ]
+    away_scores = [
+        (entry.get("row") or {}).get("Score") for entry in pp._read_index(away["id"])
+    ]
+    assert home_scores == [18.5]
+    assert away_scores == [11.0]
+
+
+def test_remove_and_restore_keep_library_after_switch(tmp_path, monkeypatch):
+    _isolate_profiles(monkeypatch, tmp_path)
+    home = pp.create_library("Home", "4-3-3")
+    away = pp.create_library("Away", "4-3-3", activate=False)
+
+    pp.set_active_library(home["id"])
+    home_saved = pp.save_profile_rows(
+        [_role_item_with_stats("Ada", "1", "BPD", 14.0)],
+        saved_from="role_scores",
+        stage_exports=False,
+        reinstate_slots=False,
+    )
+    home_pid = home_saved[0]["id"]
+    pp.set_slot_order_ids("4-3-3", 0, [home_pid])
+
+    pp.set_active_library(away["id"])
+    away_saved = pp.save_profile_rows(
+        [_role_item_with_stats("Ada", "1", "BPD", 11.0)],
+        saved_from="role_scores",
+        stage_exports=False,
+        reinstate_slots=False,
+    )
+    away_pid = away_saved[0]["id"]
+    pp.set_slot_order_ids("4-3-3", 0, [away_pid])
+    pp.set_active_library(home["id"])
+
+    orig_set = pp.set_slot_order_ids
+
+    def switch_after_slot_write(*args, **kwargs):
+        orig_set(*args, **kwargs)
+        pp.set_active_library(away["id"])
+
+    monkeypatch.setattr(pp, "set_slot_order_ids", switch_after_slot_write)
+    removed = pp.remove_from_slot_depth("4-3-3", 0, home_pid, "BPD")
+    monkeypatch.setattr(pp, "set_slot_order_ids", orig_set)
+
+    assert removed and removed["deleted_from_table"] is True
+    assert pp._read_index(home["id"]) == []
+    assert [entry.get("id") for entry in pp._read_index(away["id"])] == [away_pid]
+    assert (pp._read_index(away["id"])[0].get("row") or {}).get("Score") == 11.0
+
+    pp.set_active_library(home["id"])
+    orig_restore = pp.restore_profiles_at_depth_bottom
+
+    def switch_then_restore(entries, library_id=None):
+        pp.set_active_library(away["id"])
+        return orig_restore(entries, library_id=library_id)
+
+    monkeypatch.setattr(pp, "restore_profiles_at_depth_bottom", switch_then_restore)
+    restored = pp.restore_to_slot_depth(removed)
+    monkeypatch.setattr(pp, "restore_profiles_at_depth_bottom", orig_restore)
+
+    assert restored
+    home_index = pp._read_index(home["id"])
+    away_index = pp._read_index(away["id"])
+    assert [entry.get("player_key") for entry in home_index] == ["Ada|1"]
+    assert (home_index[0].get("row") or {}).get("Score") == 14.0
+    assert [entry.get("id") for entry in away_index] == [away_pid]
+    assert (away_index[0].get("row") or {}).get("Score") == 11.0
+    home_slot = (pp._read_slot_depth(home["id"]).get("4-3-3") or {}).get("0")
+    away_slot = (pp._read_slot_depth(away["id"]).get("4-3-3") or {}).get("0")
+    assert home_index[0]["id"] in (home_slot or [])
+    assert away_slot == [away_pid]
+
+
+def test_delete_with_slot_cleanup_keeps_library_after_switch(tmp_path, monkeypatch):
+    _isolate_profiles(monkeypatch, tmp_path)
+    home = pp.create_library("Home", "4-3-3")
+    away = pp.create_library("Away", "4-3-3", activate=False)
+
+    pp.set_active_library(home["id"])
+    home_saved = pp.save_profile_rows(
+        [_role_item("Ada", "1", "BPD", 14.0)],
+        saved_from="role_scores",
+        stage_exports=False,
+        reinstate_slots=False,
+    )
+    home_pid = home_saved[0]["id"]
+    pp.set_slot_order_ids("4-3-3", 0, [home_pid])
+
+    pp.set_active_library(away["id"])
+    away_saved = pp.save_profile_rows(
+        [_role_item("Zed", "9", "BPD", 15.0)],
+        saved_from="role_scores",
+        stage_exports=False,
+        reinstate_slots=False,
+    )
+    away_pid = away_saved[0]["id"]
+    pp.set_slot_order_ids("4-3-3", 0, [away_pid])
+    pp.set_active_library(home["id"])
+
+    orig_set = pp.set_slot_order_ids
+
+    def switch_after_slot_write(*args, **kwargs):
+        orig_set(*args, **kwargs)
+        pp.set_active_library(away["id"])
+
+    monkeypatch.setattr(pp, "set_slot_order_ids", switch_after_slot_write)
+    payload = pp.delete_profile_with_slot_cleanup(
+        home_pid,
+        formation_id="4-3-3",
+        formation_slots=[{"index": 0, "column": "BPD"}],
+    )
+    monkeypatch.setattr(pp, "set_slot_order_ids", orig_set)
+
+    assert payload and payload["deleted_from_table"] is True
+    assert pp._read_index(home["id"]) == []
+    assert [entry.get("id") for entry in pp._read_index(away["id"])] == [away_pid]
+
+
 def test_match_file_player_by_uid_then_name_club():
     by_uid = {"1844": {"name": "Ada", "club": "CFR"}}
     by_name = {

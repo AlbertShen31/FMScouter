@@ -7382,10 +7382,11 @@ def auto_rank_depth_all(n_clicks, rev, formation_id):
     if not n_clicks:
         return no_update, no_update
     slots = _formation_slots(formation_id)
+    lid = profiles.active_library_id() or None
     if slots:
         for slot in slots:
             profiles.auto_rank_slot_by_score(
-                formation_id, slot["index"], slot["column"]
+                formation_id, slot["index"], slot["column"], library_id=lid
             )
     else:
         profiles.auto_rank_all_roles_by_score()
