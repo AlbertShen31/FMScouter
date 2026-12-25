@@ -4212,6 +4212,7 @@ def _build_depth_chart(
                                     "data-role": column,
                                     "data-slot": str(slot_index),
                                     "data-formation": str(formation_id or ""),
+                                    "data-library": profiles.active_library_id() or "",
                                 },
                             ),
                         ],
@@ -5935,13 +5936,15 @@ def switch_profile_library(library_id, rev):
     Input("pf-formation-select", "value"),
     State("pf-formation", "data"),
     State("pf-focus-role", "data"),
+    State("pf-library-select", "value"),
     prevent_initial_call=True,
 )
-def persist_pf_formation(value, stored, focus):
+def persist_pf_formation(value, stored, focus, library_id):
     if value and fm.exists(value):
         fm.load(value, persist=True)
         try:
-            profiles.update_library_formation(None, value)
+            lid = profiles.normalize_library_id(library_id) or None
+            profiles.update_library_formation(lid, value)
         except Exception:
             pass
     slots = _formation_slots(value)
@@ -7109,13 +7112,15 @@ def replace_profiles_from_file(n_clicks, file_id, settings, rev):
     State("pf-formation-select", "value"),
     State("ui-settings", "data"),
     State("pf-selected-order", "data"),
+    State("pf-library-select", "value"),
     prevent_initial_call=True,
 )
 def delete_selected(
-    n_clicks, selected_ids, rev, undo_items, formation_id, settings, order
+    n_clicks, selected_ids, rev, undo_items, formation_id, settings, order, library_id
 ):
     if not n_clicks or not selected_ids:
         return no_update, no_update, no_update
+    lid = profiles.normalize_library_id(library_id) or profiles.active_library_id()
     slots = _formation_slots(formation_id)
     limit = _depth_undo_limit(settings)
     next_undo = list(undo_items or [])
@@ -7132,6 +7137,7 @@ def delete_selected(
             profile_id,
             formation_id=formation_id,
             formation_slots=slots,
+            library_id=lid,
         )
         if not payload:
             continue
@@ -7142,7 +7148,11 @@ def delete_selected(
     next_order = [
         key for key in as_list(order) if str(key) not in removed_rows
     ]
-    return _save_depth_undo(next_undo, settings=settings), int(rev or 0) + 1, next_order
+    return (
+        _save_depth_undo(next_undo, library_id=lid, settings=settings),
+        int(rev or 0) + 1,
+        next_order,
+    )
 
 
 @callback(
@@ -7189,6 +7199,7 @@ def sync_profile_selection_order(selected_ids, table_data, order):
     State("pf-status-filter", "data"),
     State("ui-settings", "data"),
     State("theme", "data"),
+    State("pf-library-select", "value"),
     prevent_initial_call=True,
 )
 def apply_depth_chart_drag(
@@ -7202,6 +7213,7 @@ def apply_depth_chart_drag(
     status_filter,
     settings,
     theme,
+    library_id,
 ):
     """Persist drag order without remounting the depth chart.
 
@@ -7220,6 +7232,11 @@ def apply_depth_chart_drag(
         return (no_update,) * 6
     role = str(order.get("role") or "").strip()
     formation_id = str(order.get("formation") or formation_id or "").strip()
+    lid = (
+        profiles.normalize_library_id(order.get("library"))
+        or profiles.normalize_library_id(library_id)
+        or profiles.active_library_id()
+    )
     ids = [
         str(pid).strip()
         for pid in (order.get("ids") or [])
@@ -7234,12 +7251,14 @@ def apply_depth_chart_drag(
         except (TypeError, ValueError):
             slot_index = slot_raw
         previous = profiles.get_slot_order_ids(
-            formation_id, slot_index, role, seed=True
+            formation_id, slot_index, role, seed=True, library_id=lid
         )
         merged = _merge_filtered_slot_order(previous, ids)
-        profiles.set_slot_order_ids(formation_id, slot_index, merged)
+        profiles.set_slot_order_ids(
+            formation_id, slot_index, merged, library_id=lid
+        )
     else:
-        profiles.set_depth_ranks(role, ids)
+        profiles.set_depth_ranks(role, ids, library_id=lid)
 
     settings = us.normalize(settings)
     xi_view = _normalize_xi_view(xi_view)
@@ -7319,10 +7338,13 @@ def auto_rank_depth_role(n_clicks, rev, formation_id):
         slot_index = int(slot_raw)
     except (TypeError, ValueError):
         slot_index = slot_raw
+    lid = profiles.active_library_id() or None
     if formation_id:
-        profiles.auto_rank_slot_by_score(formation_id, slot_index, role)
+        profiles.auto_rank_slot_by_score(
+            formation_id, slot_index, role, library_id=lid
+        )
     else:
-        profiles.auto_rank_role_by_score(role)
+        profiles.auto_rank_role_by_score(role, library_id=lid)
     # Invalidate in-flight drag publishes (ts is Date.now() from the browser).
     return int(rev or 0) + 1, int(time.time() * 1000)
 
@@ -7364,8 +7386,11 @@ def refresh_depth_from_role_exports(n_clicks, rev, formation_id):
     if not n_clicks:
         return no_update, no_update
     slots = _formation_slots(formation_id)
+    lid = profiles.active_library_id() or None
     if slots:
-        profiles.sync_formation_depth_from_exports(formation_id, slots)
+        profiles.sync_formation_depth_from_exports(
+            formation_id, slots, library_id=lid
+        )
     return int(rev or 0) + 1, int(time.time() * 1000)
 
 
@@ -7389,7 +7414,7 @@ def auto_rank_depth_all(n_clicks, rev, formation_id):
                 formation_id, slot["index"], slot["column"], library_id=lid
             )
     else:
-        profiles.auto_rank_all_roles_by_score()
+        profiles.auto_rank_all_roles_by_score(library_id=lid)
     return int(rev or 0) + 1, int(time.time() * 1000)
 
 
@@ -7422,12 +7447,14 @@ def _remove_ids_from_slot(
     *,
     settings=None,
     slot_label: str = "",
+    library_id: str | None = None,
 ) -> tuple[list[dict], int]:
     """Remove one or more players from a slot depth; returns (undo, removed_count)."""
     pack = str(formation_id or "").strip()
     role = str(role or "").strip()
     if not pack or not role:
         return list(undo_items or []), 0
+    lid = profiles.normalize_library_id(library_id) or profiles.active_library_id()
     # Seed sibling slots that share this role first so they keep their own copy.
     try:
         slot_i = int(slot_index)
@@ -7435,7 +7462,9 @@ def _remove_ids_from_slot(
         slot_i = slot_index
     for slot in _formation_slots(pack):
         if slot["column"] == role and int(slot["index"]) != int(slot_i):
-            profiles.get_slot_order_ids(pack, slot["index"], role, seed=True)
+            profiles.get_slot_order_ids(
+                pack, slot["index"], role, seed=True, library_id=lid
+            )
     limit = _depth_undo_limit(settings)
     next_undo = list(undo_items or [])
     removed_n = 0
@@ -7445,7 +7474,9 @@ def _remove_ids_from_slot(
         if not pid or pid in seen:
             continue
         seen.add(pid)
-        removed = profiles.remove_from_slot_depth(pack, slot_i, pid, role)
+        removed = profiles.remove_from_slot_depth(
+            pack, slot_i, pid, role, library_id=lid
+        )
         if not removed:
             continue
         if slot_label:
@@ -7464,10 +7495,11 @@ def _remove_ids_from_slot(
     State("pf-formation-select", "value"),
     State("pf-focus-role", "data"),
     State("ui-settings", "data"),
+    State("pf-library-select", "value"),
     prevent_initial_call=True,
 )
 def remove_from_depth_chart(
-    n_clicks, undo_items, rev, formation_id, focus_role, settings
+    n_clicks, undo_items, rev, formation_id, focus_role, settings, library_id
 ):
     if not _pattern_click_triggered() or not clicked(n_clicks):
         return no_update, no_update
@@ -7482,6 +7514,7 @@ def remove_from_depth_chart(
     role, slot_label = _slot_role_and_label(formation_id, slot_index, focus_role)
     if not role or not formation_id:
         return no_update, no_update
+    lid = profiles.normalize_library_id(library_id) or profiles.active_library_id()
     next_undo, removed_n = _remove_ids_from_slot(
         formation_id,
         slot_index,
@@ -7490,10 +7523,11 @@ def remove_from_depth_chart(
         undo_items,
         settings=settings,
         slot_label=slot_label,
+        library_id=lid,
     )
     if not removed_n:
         return no_update, no_update
-    return _save_depth_undo(next_undo, settings=settings), int(rev or 0) + 1
+    return _save_depth_undo(next_undo, library_id=lid, settings=settings), int(rev or 0) + 1
 
 
 @callback(
@@ -7565,6 +7599,7 @@ def toggle_depth_remove_selected_disabled(checked_vals, check_ids, button_ids):
     State("pf-formation-select", "value"),
     State("pf-focus-role", "data"),
     State("ui-settings", "data"),
+    State("pf-library-select", "value"),
     prevent_initial_call=True,
 )
 def remove_selected_from_depth_chart(
@@ -7576,6 +7611,7 @@ def remove_selected_from_depth_chart(
     formation_id,
     focus_role,
     settings,
+    library_id,
 ):
     if not _pattern_click_triggered() or not clicked(n_clicks):
         return no_update, no_update
@@ -7599,6 +7635,7 @@ def remove_selected_from_depth_chart(
     if not selected:
         return no_update, no_update
     _role, slot_label = _slot_role_and_label(formation_id, slot_index, focus_role)
+    lid = profiles.normalize_library_id(library_id) or profiles.active_library_id()
     next_undo, removed_n = _remove_ids_from_slot(
         formation_id,
         slot_index,
@@ -7607,10 +7644,11 @@ def remove_selected_from_depth_chart(
         undo_items,
         settings=settings,
         slot_label=slot_label,
+        library_id=lid,
     )
     if not removed_n:
         return no_update, no_update
-    return _save_depth_undo(next_undo, settings=settings), int(rev or 0) + 1
+    return _save_depth_undo(next_undo, library_id=lid, settings=settings), int(rev or 0) + 1
 
 
 @callback(
@@ -7632,9 +7670,10 @@ def render_depth_undo(undo_items, settings):
     State("pf-depth-undo", "data"),
     State("pf-rev", "data"),
     State("ui-settings", "data"),
+    State("pf-library-select", "value"),
     prevent_initial_call=True,
 )
-def restore_depth_undo(n_clicks, undo_items, rev, settings):
+def restore_depth_undo(n_clicks, undo_items, rev, settings, library_id):
     if not ctx.triggered_id or not clicked(n_clicks):
         return no_update, no_update
     undo_id = str(ctx.triggered_id.get("id") or "").strip()
@@ -7650,22 +7689,25 @@ def restore_depth_undo(n_clicks, undo_items, rev, settings):
         remaining.append(item)
     if not match:
         return no_update, no_update
-    restored = profiles.restore_to_slot_depth(match)
+    lid = profiles.normalize_library_id(library_id) or profiles.active_library_id()
+    restored = profiles.restore_to_slot_depth(match, library_id=lid)
     if not restored:
-        return _save_depth_undo(remaining, settings=settings), no_update
-    return _save_depth_undo(remaining, settings=settings), int(rev or 0) + 1
+        return _save_depth_undo(remaining, library_id=lid, settings=settings), no_update
+    return _save_depth_undo(remaining, library_id=lid, settings=settings), int(rev or 0) + 1
 
 
 @callback(
     Output("pf-depth-undo", "data", allow_duplicate=True),
     Input("pf-depth-undo-clear", "n_clicks"),
     State("ui-settings", "data"),
+    State("pf-library-select", "value"),
     prevent_initial_call=True,
 )
-def clear_depth_undo(n_clicks, settings):
+def clear_depth_undo(n_clicks, settings, library_id):
     if ctx.triggered_id != "pf-depth-undo-clear" or not n_clicks:
         return no_update
-    return _save_depth_undo([], settings=settings)
+    lid = profiles.normalize_library_id(library_id) or profiles.active_library_id()
+    return _save_depth_undo([], library_id=lid, settings=settings)
 
 
 @callback(

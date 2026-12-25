@@ -512,3 +512,111 @@ def test_match_file_player_by_uid_then_name_club():
         club_of=club_of,
     )
     assert name_hit["club"] == "CFR"
+
+
+def test_drag_reorder_keeps_library_after_switch(tmp_path, monkeypatch):
+    _isolate_profiles(monkeypatch, tmp_path)
+    home = pp.create_library("Home", "4-3-3")
+    away = pp.create_library("Away", "4-3-3", activate=False)
+
+    pp.set_active_library(home["id"])
+    home_saved = pp.save_profile_rows(
+        [
+            _role_item("Ada", "1", "BPD", 14.0),
+            _role_item("Bea", "2", "BPD", 13.0),
+        ],
+        saved_from="role_scores",
+        stage_exports=False,
+        reinstate_slots=False,
+    )
+    home_ids = [entry["id"] for entry in home_saved]
+    pp.set_slot_order_ids("4-3-3", 0, home_ids)
+
+    pp.set_active_library(away["id"])
+    away_saved = pp.save_profile_rows(
+        [
+            _role_item("Zed", "9", "BPD", 15.0),
+            _role_item("Yan", "8", "BPD", 12.0),
+        ],
+        saved_from="role_scores",
+        stage_exports=False,
+        reinstate_slots=False,
+    )
+    away_ids = [entry["id"] for entry in away_saved]
+    pp.set_slot_order_ids("4-3-3", 0, away_ids)
+    pp.set_active_library(home["id"])
+
+    previous = pp.get_slot_order_ids(
+        "4-3-3", 0, "BPD", seed=True, library_id=home["id"]
+    )
+    pp.set_active_library(away["id"])
+    pp.set_slot_order_ids(
+        "4-3-3", 0, list(reversed(previous)), library_id=home["id"]
+    )
+
+    assert pp.get_slot_order_ids(
+        "4-3-3", 0, "BPD", seed=False, library_id=home["id"]
+    ) == list(reversed(home_ids))
+    assert pp.get_slot_order_ids(
+        "4-3-3", 0, "BPD", seed=False, library_id=away["id"]
+    ) == away_ids
+
+
+def test_undo_save_and_restore_keep_library_after_switch(tmp_path, monkeypatch):
+    _isolate_profiles(monkeypatch, tmp_path)
+    home = pp.create_library("Home", "4-3-3")
+    away = pp.create_library("Away", "4-3-3", activate=False)
+
+    pp.set_active_library(home["id"])
+    home_saved = pp.save_profile_rows(
+        [_role_item("Ada", "1", "BPD", 14.0)],
+        saved_from="role_scores",
+        stage_exports=False,
+        reinstate_slots=False,
+    )
+    home_pid = home_saved[0]["id"]
+    pp.set_slot_order_ids("4-3-3", 0, [home_pid])
+    pp.write_depth_undo(
+        [{"undo_id": "home-keep", "entries": [{"id": home_pid}]}],
+        library_id=home["id"],
+    )
+
+    pp.set_active_library(away["id"])
+    away_saved = pp.save_profile_rows(
+        [_role_item("Zed", "9", "BPD", 15.0)],
+        saved_from="role_scores",
+        stage_exports=False,
+        reinstate_slots=False,
+    )
+    away_pid = away_saved[0]["id"]
+    pp.set_slot_order_ids("4-3-3", 0, [away_pid])
+    pp.write_depth_undo(
+        [{"undo_id": "away-keep", "entries": [{"id": away_pid}]}],
+        library_id=away["id"],
+    )
+    pp.set_active_library(home["id"])
+
+    removed = pp.remove_from_slot_depth(
+        "4-3-3", 0, home_pid, "BPD", library_id=home["id"]
+    )
+    assert removed and removed["deleted_from_table"] is True
+    pp.set_active_library(away["id"])
+    pp.write_depth_undo([removed], library_id=home["id"])
+
+    assert [item.get("undo_id") for item in pp.read_depth_undo(away["id"])] == [
+        "away-keep"
+    ]
+    home_undo = pp.read_depth_undo(home["id"])
+    assert home_undo and home_undo[0].get("deleted_from_table") is True
+
+    restored = pp.restore_to_slot_depth(removed, library_id=home["id"])
+    assert [entry.get("player_key") for entry in restored] == ["Ada|1"]
+    assert [entry.get("player_key") for entry in pp._read_index(home["id"])] == [
+        "Ada|1"
+    ]
+    assert [entry.get("player_key") for entry in pp._read_index(away["id"])] == [
+        "Zed|9"
+    ]
+    assert pp.get_slot_order_ids(
+        "4-3-3", 0, "BPD", seed=False, library_id=away["id"]
+    ) == [away_pid]
