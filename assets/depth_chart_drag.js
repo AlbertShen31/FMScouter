@@ -135,6 +135,7 @@
     var role = list.getAttribute("data-role") || "";
     var slot = list.getAttribute("data-slot");
     var formation = list.getAttribute("data-formation") || "";
+    var library = list.getAttribute("data-library") || "";
     var ids = collectIds(list);
     if (!role || !ids.length) return;
     if (startIds && sameIds(startIds, ids)) return;
@@ -143,6 +144,7 @@
       role: role,
       slot: slot,
       formation: formation,
+      library: library,
       ids: ids,
       ts: Date.now(),
     };

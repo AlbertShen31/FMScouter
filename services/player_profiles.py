@@ -1077,6 +1077,8 @@ def remove_from_slot_depth(
     slot_index: int | str,
     profile_id: str,
     role_column: str,
+    *,
+    library_id: str | None = None,
 ) -> dict[str, Any] | None:
     """Remove a player from one slot’s depth only.
 
@@ -1089,7 +1091,7 @@ def remove_from_slot_depth(
     pid = str(profile_id or "").strip()
     if not pack or not role or not pid:
         return None
-    lid = _resolve_library_id()
+    lid = _resolve_library_id(library_id)
     entry = get_profile(pid, lid)
     if not entry or _entry_role(entry) != role:
         # Still allow removing a stale id from the slot list.
@@ -1123,6 +1125,7 @@ def delete_profile_with_slot_cleanup(
     *,
     formation_id: str | None = None,
     formation_slots: list[dict[str, Any]] | None = None,
+    library_id: str | None = None,
 ) -> dict[str, Any] | None:
     """Delete a shortlist profile and strip it from formation slot lists.
 
@@ -1131,7 +1134,7 @@ def delete_profile_with_slot_cleanup(
     pid = str(profile_id or "").strip()
     if not pid:
         return None
-    lid = _resolve_library_id()
+    lid = _resolve_library_id(library_id)
     entry = get_profile(pid, lid)
     if not entry:
         return None
@@ -1191,7 +1194,9 @@ def delete_profile_with_slot_cleanup(
     }
 
 
-def restore_to_slot_depth(item: dict[str, Any]) -> list[dict[str, Any]]:
+def restore_to_slot_depth(
+    item: dict[str, Any], *, library_id: str | None = None
+) -> list[dict[str, Any]]:
     """Restore undo item to the bottom of its formation slot depth."""
     if not isinstance(item, dict):
         return []
@@ -1201,7 +1206,7 @@ def restore_to_slot_depth(item: dict[str, Any]) -> list[dict[str, Any]]:
     entries = list(item.get("entries") or [])
     if not entries:
         return []
-    lid = _resolve_library_id()
+    lid = _resolve_library_id(library_id)
     if item.get("deleted_from_table"):
         restored = restore_profiles_at_depth_bottom(entries, library_id=lid)
     else:
@@ -3120,8 +3125,10 @@ def auto_rank_role_by_score(
     return len(ordered)
 
 
-def auto_rank_all_roles_by_score(role_columns: list[str] | None = None) -> int:
-    lid = _resolve_library_id()
+def auto_rank_all_roles_by_score(
+    role_columns: list[str] | None = None, *, library_id: str | None = None
+) -> int:
+    lid = _resolve_library_id(library_id)
     if role_columns is not None:
         roles = [str(role).strip() for role in role_columns if str(role or "").strip()]
     else:
