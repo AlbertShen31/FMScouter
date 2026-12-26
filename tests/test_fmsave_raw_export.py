@@ -25,13 +25,14 @@ def test_season_columns_raw_uses_basic_per90_only():
     assert cols["Goals per 90 minutes"] == "0.5"
     assert cols["xG-OP"] == "-1.5"
     assert cols["Fouls Made per 90"] == "0.9"
-    # Percentages and possession rates are not basic totals÷minutes.
+    # Conv % is unused by Player stats; keep it blank in raw mode.
     assert cols["Conv %"] == ""
-    assert cols["Pass Completion Ratio"] == ""
-    assert cols["Possession Won per 90"] == ""
-    assert cols["Possession Lost per 90"] == ""
-    assert cols["Headers Won Percentage"] == ""
-    assert cols["Tackle Completion Percentage"] == ""
+    # Player stats scores these rates; raw mode must still emit them.
+    assert cols["Pass Completion Ratio"] == "85"
+    assert cols["Possession Won per 90"] == "5"
+    assert cols["Possession Lost per 90"] == "7.5"
+    assert cols["Headers Won Percentage"] == "50"
+    assert cols["Tackle Completion Percentage"] == "70"
 
 
 def test_identity_and_finance_raw_skip_moneyball_formatting(monkeypatch):
@@ -67,7 +68,8 @@ def test_identity_and_finance_raw_skip_moneyball_formatting(monkeypatch):
         attributes=SimpleNamespace(),
     )
     identity = fms._identity_columns(player, division="Liga I", mode="raw")
-    assert identity["Division"] == ""
+    assert identity["Division"] == "Liga I"
+    assert identity["Based In"] == "Romania"
     assert identity["Height"] == "180"
     assert identity["Left Foot"] == "20"
     assert identity["Best Pos"] == "DC"
@@ -144,10 +146,12 @@ def test_player_row_raw_wires_mode():
         attributes=SimpleNamespace(**{field: 10 for field in fms.ATTR_FIELD_TO_CSV}),
     )
     row = fms._player_row(player, _sample_stats(), division="X", mode="raw")
-    assert row["Division"] == ""
+    assert row["Division"] == "X"
     assert row["Height"] == "175"
     assert row["Appearances"] == "12"
     assert row["Conv %"] == ""
+    assert row["Possession Won per 90"] == "5"
+    assert row["Pass Completion Ratio"] == "85"
 
 
 def test_export_moneyball_csv_raw_skips_divisions_and_history(tmp_path, monkeypatch):
@@ -238,7 +242,8 @@ def test_export_moneyball_csv_raw_skips_divisions_and_history(tmp_path, monkeypa
     monkeypatch.setitem(sys.modules, "fmsave.models.season_stats", fake_season)
 
     monkeypatch.setattr(fms, "competition_name_map", lambda: {})
-    div_mock = mock.Mock(side_effect=AssertionError("divisions should not run"))
+    monkeypatch.setattr(fms, "nation_name_map", lambda: {164: "Romania"})
+    div_mock = mock.Mock(return_value={50: "Liga I"})
     monkeypatch.setattr(fms, "_build_club_divisions", div_mock)
     monkeypatch.setattr(
         "services.export_library.classify_eligibility",
@@ -260,5 +265,6 @@ def test_export_moneyball_csv_raw_skips_divisions_and_history(tmp_path, monkeypa
     assert "fmsave_raw_squad_" in meta["filename"]
     assert "Ada" in csv_text
     assert "180" in csv_text
-    div_mock.assert_not_called()
+    assert "Liga I" in csv_text
+    div_mock.assert_called_once()
     history.assert_not_called()

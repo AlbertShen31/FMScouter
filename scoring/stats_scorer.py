@@ -1174,6 +1174,18 @@ def _pick_metric_raw(row: dict[str, str], metric_id: str) -> float | None:
         val = parse_number(pick(row, [alias]))
         if val is not None:
             return val
+    # Older raw Save exports left win-rate columns blank while still writing
+    # the counting totals Player stats can turn back into a percentage.
+    if metric_id == "header_win_rate":
+        won = parse_number(pick(row, ["Headers Won"]))
+        attempted = parse_number(pick(row, ["Headers Attempted"]))
+        if won is not None and attempted:
+            return (won * 100.0) / attempted
+    if metric_id == "tackle_win_rate":
+        won = parse_number(pick(row, ["Tackles Completed"]))
+        attempted = parse_number(pick(row, ["Tackles Attempted"]))
+        if won is not None and attempted:
+            return (won * 100.0) / attempted
     return None
 
 

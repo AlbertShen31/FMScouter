@@ -23,7 +23,7 @@ from services.division_catalog import nation_abbreviation
 
 Scope = Literal["squad", "all"]
 # Moneyball = full formatting + division resolution + history fallback.
-# Raw = identity/attrs/stats with only basic derived fields; skips heavy normalization.
+# Raw = identity/attrs/stats with plain values; skips history fallback and Moneyball formatting.
 ExportMode = Literal["moneyball", "raw"]
 # Back-compat alias accepted by export_moneyball_csv (treated as "all").
 _LEGACY_FILTERED_SCOPE = "filtered"
@@ -1615,10 +1615,24 @@ def _season_columns(
     if stats.goals is not None and stats.expected_goals is not None:
         xg_op = float(stats.goals) - float(stats.expected_goals)
 
-    # Raw mode: keep counting totals from the save and only derive apps / xG-OP /
-    # simple per-90 from totals. Skip Moneyball percentage formatting and
-    # precomputed advanced rate fields that are not basic totals÷minutes.
+    # Raw mode: keep counting totals from the save and derive apps / xG-OP /
+    # per-90 from totals. Skip Moneyball percentage punctuation, but keep the
+    # rates Player stats actually scores (pass %, possession won/lost, header %,
+    # tackle %). Those fields are blank in Moneyball-incompatible raw dumps and
+    # would otherwise drop out of category averages.
     if mode == "raw":
+        header_pct = getattr(stats, "headers_won_percent", None)
+        headers_won = getattr(stats, "headers_won", None)
+        if header_pct is None and headers_won is not None:
+            attempted = getattr(stats, "aerial_challenges_attempted", None)
+            if attempted:
+                header_pct = (float(headers_won) * 100.0) / float(attempted)
+        tackle_pct = getattr(stats, "tackle_completion_percent", None)
+        tackles_completed = getattr(stats, "tackles_completed", None)
+        if tackle_pct is None and tackles_completed is not None:
+            attempted = getattr(stats, "tackles_attempted", None)
+            if attempted:
+                tackle_pct = (float(tackles_completed) * 100.0) / float(attempted)
         return {
             "Appearances": _num(apps),
             "Minutes": _num(stats.minutes),
@@ -1661,13 +1675,19 @@ def _season_columns(
             "Passes Attempted per 90": _num(
                 _per90_from_total(stats.passes_attempted, minutes), digits=3
             ),
-            "Pass Completion Ratio": "",
+            "Pass Completion Ratio": _pct(
+                getattr(stats, "pass_completion_percent", None)
+            ),
             "Progressive Passes per 90": _num(
                 _per90_from_total(stats.progressive_passes, minutes), digits=3
             ),
             "PsP": _num(stats.progressive_passes),
-            "Possession Won per 90": "",
-            "Possession Lost per 90": "",
+            "Possession Won per 90": _num(
+                getattr(stats, "possession_won_per_90", None), digits=3
+            ),
+            "Possession Lost per 90": _num(
+                getattr(stats, "possession_lost_per_90", None), digits=3
+            ),
             "Interceptions": _num(stats.interceptions),
             "Interceptions per 90": _num(
                 _per90_from_total(stats.interceptions, minutes), digits=3
@@ -1687,13 +1707,13 @@ def _season_columns(
                 _per90_from_total(stats.aerial_challenges_attempted, minutes),
                 digits=3,
             ),
-            "Headers Won Percentage": "",
+            "Headers Won Percentage": _pct(header_pct),
             "Tackles Attempted": _num(stats.tackles_attempted),
             "Tackles Completed": _num(stats.tackles_completed),
             "Tackles Completed per 90": _num(
                 _per90_from_total(stats.tackles_completed, minutes), digits=3
             ),
-            "Tackle Completion Percentage": "",
+            "Tackle Completion Percentage": _pct(tackle_pct),
             "Pressures Completed": _num(stats.pressures_completed),
             "Pressures Completed per 90": _num(
                 _per90_from_total(stats.pressures_completed, minutes), digits=3
@@ -1879,9 +1899,9 @@ def _identity_columns(
             "Unique ID": "" if player.unique_id is None else str(player.unique_id),
             "Age": "" if player.age is None else str(player.age),
             "Club": str(getattr(player, "club_name", None) or "").strip(),
-            "Division": "",
+            "Division": division or "",
             "Nation": _nation_code(getattr(player, "nation_id", None)),
-            "Based In": _nation_code(based_raw),
+            "Based In": _nation_display_name(based_raw),
             "2nd Nat": _second_nation_codes(getattr(player, "second_nation_ids", None)),
             "Best Pos": natural[0] if natural else "",
             "Position": ", ".join(
@@ -2147,9 +2167,9 @@ def export_moneyball_csv(
 ) -> tuple[str, dict[str, Any]]:
     """Return ``(csv_text, meta)`` with Moneyball headers (``;`` delimiter).
 
-    ``mode="raw"`` skips division resolution, season-history fallback, and
-    Moneyball value formatting — identity, attributes, and season totals with
-    only basic derived rates (apps, totals÷minutes, xG-OP).
+    ``mode="raw"`` skips season-history fallback and Moneyball value formatting.
+    Division is still resolved so Player stats can apply Full Detail / limited
+    tracking cuts; season columns keep raw totals plus the rates those pages score.
     """
     import fmsave
     from fmsave.models.season_stats import SeasonStatsKind
@@ -2221,18 +2241,16 @@ def export_moneyball_csv(
                     player_list = list(players)
 
             uid_set = frozenset(p.uid for p in player_list)
-            club_divisions: dict[int, str] = {}
-            if mode_key == "moneyball":
-                club_uid_set = {
-                    int(p.club_uid)
-                    for p in player_list
-                    if getattr(p, "club_uid", None) is not None
-                }
-                compute_progress.update(phase="Resolving divisions…")
-                club_divisions = _build_club_divisions(
-                    career_save,
-                    club_uid_set if club_uid_set else set(),
-                )
+            club_uid_set = {
+                int(p.club_uid)
+                for p in player_list
+                if getattr(p, "club_uid", None) is not None
+            }
+            compute_progress.update(phase="Resolving divisions…")
+            club_divisions = _build_club_divisions(
+                career_save,
+                club_uid_set if club_uid_set else set(),
+            )
 
             compute_progress.update(
                 phase="Loading season stats…",
@@ -2304,7 +2322,7 @@ def export_moneyball_csv(
                         or season
                     )
                 division = ""
-                if mode_key == "moneyball" and player.club_uid is not None:
+                if player.club_uid is not None:
                     division = club_divisions.get(int(player.club_uid), "")
                 rows.append(
                     _player_row(
