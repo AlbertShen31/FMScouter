@@ -20,7 +20,7 @@ register_page(__name__, path="/save-export", name="Save export")
 PAGE_TIP = (
     "Read FM26 or FM27 .fm save(s) with fmsave (0.18.5+). Players → Moneyball CSV "
     "(attributes + OVERALL season stats + contract finance) or Raw data & stats "
-    "(skips division/history normalization; plain codes/wages; only basic rates). "
+    "(skips history fallback; plain codes/wages; season totals plus scored rates). "
     "Staff → Staff scores CSV (identity + staff attributes). Injury columns stay blank "
     "on player exports. FM27 coverage varies by game build. "
     "Choosing save(s) preloads the first for live filter counts; Generate exports every "
@@ -178,9 +178,9 @@ def layout(**_kwargs):
                                                 className="sx-scope-control mb-1",
                                             ),
                                             html.P(
-                                                "Raw skips division resolution and "
-                                                "history fallback; keeps attributes + "
-                                                "season totals with only basic rates.",
+                                                "Raw skips history fallback; keeps "
+                                                "attributes, Division, season totals, "
+                                                "and the rates Player stats scores.",
                                                 className="text-muted small mb-3",
                                                 id="sx-player-mode-hint",
                                             ),

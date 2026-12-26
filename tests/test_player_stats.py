@@ -326,6 +326,62 @@ class TestMinutesAndPosition(unittest.TestCase):
         self.assertEqual(ss.classify_best_pos("-", "D (L)"), "def")
         self.assertEqual(ss.classify_best_pos("", "ST (C)"), "fwd")
 
+    def test_raw_export_keeps_scoring_rates_and_full_detail_division(self):
+        row = {
+            "Name": "Ada",
+            "Unique ID": "1",
+            "Age": "24",
+            "Club": "FCSB",
+            "Division": "Liga I",
+            "Based In": "Romania",
+            "Best Pos": "MC",
+            "Position": "MC",
+            "Minutes": "900",
+            "Pass Completion Ratio": "85",
+            "Possession Won per 90": "5",
+            "Possession Lost per 90": "7.5",
+            "Headers Won": "15",
+            "Headers Attempted": "30",
+            "Headers Won Percentage": "50",
+            "Tackles Attempted": "20",
+            "Tackles Completed": "14",
+            "Tackle Completion Percentage": "70",
+            "Passes Attempted": "400",
+            "Passes Attempted per 90": "40",
+        }
+        players, _limited = ss.parse_stats_export_with_meta(
+            _csv([row]), apply_limited_tracking=False
+        )
+        player = players[0]
+        self.assertEqual(player["division"], "Liga I")
+        self.assertEqual(player["stats"]["pass_completion"], 85.0)
+        self.assertEqual(player["stats"]["possession_won"], 5.0)
+        self.assertEqual(player["stats"]["header_win_rate"], 50.0)
+        self.assertEqual(player["stats"]["tackle_win_rate"], 70.0)
+        self.assertEqual(
+            detail.engine_detail_level_for_player(
+                player, full_detail_divisions=["Liga I", "Liga II"]
+            ),
+            "full_detail",
+        )
+
+    def test_blank_win_rate_columns_derive_from_totals(self):
+        row = {
+            "Name": "Ada",
+            "Best Pos": "DC",
+            "Position": "DC",
+            "Minutes": "900",
+            "Headers Won": "15",
+            "Headers Attempted": "30",
+            "Headers Won Percentage": "",
+            "Tackles Attempted": "20",
+            "Tackles Completed": "14",
+            "Tackle Completion Percentage": "",
+        }
+        player = ss.parse_stats_export(_csv([row]), apply_limited_tracking=False)[0]
+        self.assertEqual(player["stats"]["header_win_rate"], 50.0)
+        self.assertEqual(player["stats"]["tackle_win_rate"], 70.0)
+
     def test_scoring_stats_empty_without_minutes(self):
         self.assertEqual(ss.scoring_stats({"minutes": 0, "stats": {"goals": 1}}), {})
         self.assertEqual(
