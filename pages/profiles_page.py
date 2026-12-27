@@ -7053,15 +7053,18 @@ def refresh_replace_file_options(_rev):
     State("pf-replace-file", "value"),
     State("ui-settings", "data"),
     State("pf-rev", "data"),
+    State("pf-library-select", "value"),
     prevent_initial_call=True,
 )
-def replace_profiles_from_file(n_clicks, file_id, settings, rev):
+def replace_profiles_from_file(n_clicks, file_id, settings, rev, library_id):
     if not n_clicks or not file_id:
         return no_update, no_update
     try:
+        lid = profiles.normalize_library_id(library_id) or profiles.active_library_id()
         result = profiles.replace_profiles_from_saved_file(
             file_id,
             settings=settings,
+            library_id=lid or None,
         )
     except Exception as exc:
         return (
@@ -7319,9 +7322,10 @@ def apply_depth_chart_drag(
     Input({"type": "pf-depth-auto-role", "role": ALL, "slot": ALL}, "n_clicks"),
     State("pf-rev", "data"),
     State("pf-formation-select", "value"),
+    State("pf-library-select", "value"),
     prevent_initial_call=True,
 )
-def auto_rank_depth_role(n_clicks, rev, formation_id):
+def auto_rank_depth_role(n_clicks, rev, formation_id, library_id):
     """Persist score order; let refresh_profiles_depth_chart rebuild the body.
 
     Writing pf-depth-chart-body here *and* bumping pf-rev made two callbacks
@@ -7338,7 +7342,7 @@ def auto_rank_depth_role(n_clicks, rev, formation_id):
         slot_index = int(slot_raw)
     except (TypeError, ValueError):
         slot_index = slot_raw
-    lid = profiles.active_library_id() or None
+    lid = profiles.normalize_library_id(library_id) or profiles.active_library_id() or None
     if formation_id:
         profiles.auto_rank_slot_by_score(
             formation_id, slot_index, role, library_id=lid
@@ -7379,14 +7383,15 @@ def refresh_export_staging_notice(
     Input("pf-squad-depth-refresh", "n_clicks"),
     State("pf-rev", "data"),
     State("pf-formation-select", "value"),
+    State("pf-library-select", "value"),
     prevent_initial_call=True,
 )
-def refresh_depth_from_role_exports(n_clicks, rev, formation_id):
+def refresh_depth_from_role_exports(n_clicks, rev, formation_id, library_id):
     """Load staged Role-score exports into formation slots, then rebuild via pf-rev."""
     if not n_clicks:
         return no_update, no_update
     slots = _formation_slots(formation_id)
-    lid = profiles.active_library_id() or None
+    lid = profiles.normalize_library_id(library_id) or profiles.active_library_id() or None
     if slots:
         profiles.sync_formation_depth_from_exports(
             formation_id, slots, library_id=lid
@@ -7400,14 +7405,15 @@ def refresh_depth_from_role_exports(n_clicks, rev, formation_id):
     Input("pf-depth-auto-all", "n_clicks"),
     State("pf-rev", "data"),
     State("pf-formation-select", "value"),
+    State("pf-library-select", "value"),
     prevent_initial_call=True,
 )
-def auto_rank_depth_all(n_clicks, rev, formation_id):
+def auto_rank_depth_all(n_clicks, rev, formation_id, library_id):
     """Rank every formation slot by Score; chart rebuilds from pf-rev alone."""
     if not n_clicks:
         return no_update, no_update
     slots = _formation_slots(formation_id)
-    lid = profiles.active_library_id() or None
+    lid = profiles.normalize_library_id(library_id) or profiles.active_library_id() or None
     if slots:
         for slot in slots:
             profiles.auto_rank_slot_by_score(
