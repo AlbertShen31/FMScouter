@@ -620,3 +620,125 @@ def test_undo_save_and_restore_keep_library_after_switch(tmp_path, monkeypatch):
     assert pp.get_slot_order_ids(
         "4-3-3", 0, "BPD", seed=False, library_id=away["id"]
     ) == [away_pid]
+
+
+def test_replace_from_file_honors_library_id_after_switch(tmp_path, monkeypatch):
+    _isolate_profiles(monkeypatch, tmp_path)
+    home = pp.create_library("Home", "4-3-3")
+    away = pp.create_library("Away", "4-3-3", activate=False)
+
+    pp.set_active_library(home["id"])
+    home_saved = pp.save_profile_rows(
+        [_role_item_with_stats("Ada", "1", "BPD", 14.0)],
+        saved_from="role_scores",
+        stage_exports=False,
+        reinstate_slots=False,
+    )
+    pp.set_slot_order_ids("4-3-3", 0, [home_saved[0]["id"]])
+
+    pp.set_active_library(away["id"])
+    away_saved = pp.save_profile_rows(
+        [_role_item_with_stats("Ada", "1", "BPD", 11.0)],
+        saved_from="role_scores",
+        stage_exports=False,
+        reinstate_slots=False,
+    )
+    pp.set_slot_order_ids("4-3-3", 0, [away_saved[0]["id"]])
+
+    monkeypatch.setattr(
+        pp.lib, "get_file", lambda fid: {"id": fid, "pages": ["stats"], "name": "file.csv"}
+    )
+    monkeypatch.setattr(pp.lib, "file_eligible_for", lambda fid, page: True)
+    monkeypatch.setattr(pp.lib, "display_label", lambda entry: "file.csv")
+    monkeypatch.setattr(pp.lib, "list_limited_tracking_divisions", lambda file_id=None: [])
+    monkeypatch.setattr(
+        pp,
+        "_load_role_score_bundle",
+        lambda file_id, *, role_ids, combos, settings: (
+            [{"name": "Ada", "unique_id": "1", "club": "City"}],
+            [
+                {
+                    "Name": "Ada",
+                    "Unique ID": "1",
+                    "Club": "City",
+                    "BPD": 18.5,
+                    "Score": 18.5,
+                    "overall": 90,
+                }
+            ],
+        ),
+    )
+    monkeypatch.setattr(
+        pp,
+        "load_stats_players_for_file",
+        lambda file_id, compute_if_missing=True: [
+            {
+                "name": "Ada",
+                "unique_id": "1",
+                "club": "City",
+                "best_pos": "D (C)",
+                "position": "D (C)",
+                "minutes": 900,
+                "pos_group": "def",
+                "stats": {"tackles": 3.0},
+            }
+        ],
+    )
+
+    # Dropdown still says Home, but a library switch already landed on Away.
+    result = pp.replace_profiles_from_saved_file(
+        "file-1", settings={}, library_id=home["id"]
+    )
+    assert result["updated"] == 1
+    home_scores = [
+        (entry.get("row") or {}).get("Score") for entry in pp._read_index(home["id"])
+    ]
+    away_scores = [
+        (entry.get("row") or {}).get("Score") for entry in pp._read_index(away["id"])
+    ]
+    assert home_scores == [18.5]
+    assert away_scores == [11.0]
+
+
+def test_auto_rank_honors_library_id_after_switch(tmp_path, monkeypatch):
+    _isolate_profiles(monkeypatch, tmp_path)
+    home = pp.create_library("Home", "4-3-3")
+    away = pp.create_library("Away", "4-3-3", activate=False)
+
+    pp.set_active_library(home["id"])
+    home_saved = pp.save_profile_rows(
+        [
+            _role_item("Ada", "1", "BPD", 14.0),
+            _role_item("Bea", "2", "BPD", 13.0),
+        ],
+        saved_from="role_scores",
+        stage_exports=False,
+        reinstate_slots=False,
+    )
+    home_ids = [entry["id"] for entry in home_saved]
+    pp.set_slot_order_ids("4-3-3", 0, list(reversed(home_ids)))
+
+    pp.set_active_library(away["id"])
+    away_saved = pp.save_profile_rows(
+        [
+            _role_item("Zed", "9", "BPD", 15.0),
+            _role_item("Yan", "8", "BPD", 12.0),
+        ],
+        saved_from="role_scores",
+        stage_exports=False,
+        reinstate_slots=False,
+    )
+    away_ids = [entry["id"] for entry in away_saved]
+    away_custom = list(reversed(away_ids))
+    pp.set_slot_order_ids("4-3-3", 0, away_custom)
+
+    ranked = pp.auto_rank_slot_by_score(
+        "4-3-3", 0, "BPD", library_id=home["id"]
+    )
+    assert ranked == 2
+    assert pp.get_slot_order_ids(
+        "4-3-3", 0, "BPD", seed=False, library_id=home["id"]
+    ) == home_ids
+    assert pp.get_slot_order_ids(
+        "4-3-3", 0, "BPD", seed=False, library_id=away["id"]
+    ) == away_custom

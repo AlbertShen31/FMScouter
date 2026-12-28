@@ -2450,6 +2450,7 @@ def replace_profiles_from_saved_file(
     file_id: str,
     *,
     settings=None,
+    library_id: str | None = None,
 ) -> dict[str, Any]:
     """Replace profile personal info, role scores, and percentiles from a library file.
 
@@ -2477,7 +2478,7 @@ def replace_profiles_from_saved_file(
     source_label = lib.display_label(entry)
     # Pin the library for the whole refresh. Scoring can take long enough for a
     # Profiles library switch to land the upsert on the newly active pack.
-    library_id = _resolve_library_id()
+    library_id = _resolve_library_id(library_id)
     if not list_role_profiles(library_id) and not list_percentile_profiles(library_id):
         raise ValueError("No saved profiles to update.")
 
