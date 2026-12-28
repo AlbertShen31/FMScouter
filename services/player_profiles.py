@@ -2126,7 +2126,6 @@ def load_stats_players_for_file(
         return []
     try:
         import services.upload_cache as upload_cache
-        from scoring.stats_scorer import parse_stats_export
 
         hit = upload_cache.try_stats_players(file_id)
         if hit:
@@ -2140,13 +2139,13 @@ def load_stats_players_for_file(
             upload_cache.compute_file(file_id)
             hit = upload_cache.try_stats_players(file_id)
             return hit[0] if hit else []
-        text, _ = lib.read_text(file_id)
+        text, loaded = lib.read_text(file_id)
         if not text:
             return []
         # Try parsing even when the library flag is stale — combined exports
         # often include Minutes + per-90 columns for role-score saves.
         try:
-            return parse_stats_export(text)
+            return upload_cache.parse_stats_csv_for_upload(text, loaded or entry)
         except ValueError:
             if not entry.get("stats"):
                 return []

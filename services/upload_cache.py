@@ -208,6 +208,24 @@ def _write_cache(file_id: str, payload: dict[str, Any]) -> Path:
     return path
 
 
+def parse_stats_csv_for_upload(
+    text: str,
+    entry: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Parse a saved stats CSV.
+
+    Save-export / fmsave files skip limited-tracking detection: those CSVs
+    carry real advanced stats even when a keeper-only filter leaves outfield
+    probes empty. Cache hits already apply that skip; uncached loads must too.
+    """
+    from scoring.stats_scorer import parse_stats_export
+
+    return parse_stats_export(
+        text,
+        apply_limited_tracking=not lib.is_fmsave_export(entry),
+    )
+
+
 def load_cache(file_id: str) -> dict[str, Any] | None:
     path = _cache_path(file_id)
     if not path.is_file():

@@ -1015,7 +1015,14 @@ def register_library_select_callbacks(
                             )
                     else:
                         text, entry = lib.read_text(file_id)
-                        players = parse_fn(text)
+                        if library_page == "stats":
+                            import services.upload_cache as upload_cache
+
+                            players = upload_cache.parse_stats_csv_for_upload(
+                                text, entry
+                            )
+                        else:
+                            players = parse_fn(text)
                         cache_extra = {}
             except Exception as exc:
                 if not catch_exceptions and not isinstance(
