@@ -304,6 +304,36 @@ def collect_limited_tracking_divisions(
     return sorted(div for div, mids in mapping.items() if mids)
 
 
+def limited_divisions_for_players(
+    players: list[dict[str, Any]] | None,
+    limited_divisions: list[str] | set[str] | frozenset[str] | None,
+) -> list[str]:
+    """Keep limited Division names only when every matching row is limited.
+
+    Squad + scouting can mix a Save-export (full probes) with a Moneyball
+    limited-league file that uses the same Division label. Dropping the name
+    when any loaded row is full-tracking stops the Save-export players from
+    inheriting Inactive cuts, stripes, or the incomplete-league hide filter.
+    """
+    limited = {
+        str(name).strip()
+        for name in (limited_divisions or [])
+        if str(name).strip() and str(name).strip() not in ("-", "—")
+    }
+    if not limited:
+        return []
+    tracked: set[str] = set()
+    for player in players or []:
+        if not isinstance(player, dict):
+            continue
+        if player.get("limited_division_tracking") is not False:
+            continue
+        div = str(player.get("division") or player.get("Division") or "").strip()
+        if div and div not in ("-", "—"):
+            tracked.add(div)
+    return sorted(limited - tracked)
+
+
 def apply_limited_tracking(
     player: dict[str, Any],
     row: dict[str, str],

@@ -123,6 +123,7 @@ from scoring.stats_scorer import (
     overall_average_band,
     parse_stats_export,
     passes_minutes_filter,
+    player_in_limited_league,
     player_key,
     scoring_stats,
     stats_for_value_mode,
@@ -131,6 +132,7 @@ from scoring.stats_scorer import (
 from scoring.stats_availability import (
     LIMITED_TRACKING_HINT,
     division_has_limited_tracking,
+    limited_divisions_for_players,
     metric_is_unavailable,
 )
 from scoring.stats_detail_transform import (
@@ -313,7 +315,7 @@ def _merge_export_players(squad_parsed, scout_parsed) -> tuple[list[dict], list[
             if div and div not in seen:
                 seen.add(div)
                 limited.append(div)
-    return merged, limited
+    return merged, limited_divisions_for_players(merged, limited)
 
 
 def _squad_has_shortlist_finance(parsed: dict | None) -> bool:
@@ -1331,6 +1333,8 @@ def _identity_cells(
         row["Right Foot"] = right
     apply_division_tier(row)
     apply_division_limited_flag(row, limited_divisions)
+    if player.get("limited_division_tracking"):
+        row["DivisionLimited"] = "yes"
     from scoring.personality_tiers import apply_personality_tier
 
     apply_personality_tier(row)
@@ -1660,9 +1664,7 @@ def _filter_players(
             continue
         if not _passes_division_tier(p, division_tier):
             continue
-        if not include_incomplete and division_has_limited_tracking(
-            p.get("division"), limited
-        ):
+        if not include_incomplete and player_in_limited_league(p, limited):
             continue
         if archetype_keys is not None:
             key = str(stats_player_key(p) or "").strip()

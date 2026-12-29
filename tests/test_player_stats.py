@@ -365,6 +365,44 @@ class TestMinutesAndPosition(unittest.TestCase):
             "full_detail",
         )
 
+    def test_mixed_source_division_keeps_full_tracking_rows(self):
+        save_player = {
+            "name": "Dana",
+            "division": "Ligat Ha'Al",
+            "limited_division_tracking": False,
+        }
+        scout_player = {
+            "name": "Ada",
+            "division": "Ligat Ha'Al",
+            "limited_division_tracking": True,
+        }
+        limited = avail.limited_divisions_for_players(
+            [save_player, scout_player],
+            ["Ligat Ha'Al"],
+        )
+        self.assertEqual(limited, [])
+        self.assertFalse(ss.player_in_limited_league(save_player, limited))
+        self.assertTrue(ss.player_in_limited_league(scout_player, limited))
+        self.assertEqual(
+            detail.engine_detail_level_for_player(
+                save_player, limited_divisions=limited
+            ),
+            "no_detail",
+        )
+        self.assertEqual(
+            detail.engine_detail_level_for_player(
+                scout_player, limited_divisions=limited
+            ),
+            "inactive",
+        )
+        self.assertEqual(
+            avail.limited_divisions_for_players(
+                [scout_player],
+                ["Ligat Ha'Al"],
+            ),
+            ["Ligat Ha'Al"],
+        )
+
     def test_blank_win_rate_columns_derive_from_totals(self):
         row = {
             "Name": "Ada",
