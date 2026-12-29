@@ -2075,11 +2075,26 @@ def _limited_tracking_divisions() -> set[str]:
     return set(lib.list_limited_tracking_divisions())
 
 
+def _limited_tracking_divisions_for_entry(entry: dict | None) -> set[str]:
+    """Limited leagues for the upload that saved this profile.
+
+    Library-wide unions would stripe a Save-export profile whenever any other
+    Moneyball file marked the same Division name limited.
+    """
+    import services.export_library as lib
+
+    file_id = str((entry or {}).get("file_id") or "").strip()
+    if file_id:
+        return set(lib.list_limited_tracking_divisions(file_id=file_id))
+    return _limited_tracking_divisions()
+
+
 def _apply_profile_division(
     item: dict,
     raw: dict,
     *,
     limited_divisions: set[str] | frozenset[str] | list[str] | None = None,
+    entry: dict | None = None,
 ) -> None:
     """Ensure Division / Personality highlight helper columns."""
     from scoring.personality_tiers import apply_personality_tier
@@ -2096,7 +2111,10 @@ def _apply_profile_division(
     }
     apply_division_tier(tier_row)
     apply_division_limited_flag(
-        tier_row, limited_divisions if limited_divisions is not None else _limited_tracking_divisions()
+        tier_row,
+        limited_divisions
+        if limited_divisions is not None
+        else _limited_tracking_divisions_for_entry(entry),
     )
     item["DivisionTier"] = tier_row.get("DivisionTier") or ""
     item["DivisionLimited"] = tier_row.get("DivisionLimited") or "no"
@@ -2339,7 +2357,7 @@ def _depth_banding_for_entry(
             cohort = [stats_player]
         if stats_player not in cohort:
             cohort = [stats_player, *cohort]
-        limited = _limited_tracking_divisions()
+        limited = _limited_tracking_divisions_for_entry(entry)
         bcache[cache_key] = us.build_stats_banding_context(
             settings,
             cohort,
@@ -2986,7 +3004,7 @@ def _depth_chart_player_row(
     )
 
     limited = division_has_limited_tracking(
-        row.get("Division"), _limited_tracking_divisions()
+        row.get("Division"), _limited_tracking_divisions_for_entry(entry)
     )
     my_status = _profile_multi_year_status(entry)
     name_label = _depth_name_label(
@@ -3519,7 +3537,7 @@ def _setpiece_chart_player_row(
     )
 
     limited = division_has_limited_tracking(
-        row.get("Division"), _limited_tracking_divisions()
+        row.get("Division"), _limited_tracking_divisions_for_entry(entry)
     )
     cells = [
         html.Span(str(index + 1), className="pf-depth-chart-rank"),
@@ -4492,7 +4510,7 @@ def _entry_to_role_table_row(
     item["Second Nation"] = _blank(
         raw.get("Second Nation") or player.get("second_nation")
     )
-    _apply_profile_division(item, raw)
+    _apply_profile_division(item, raw, entry=entry)
     my_status = _profile_multi_year_status(entry)
     growth_row = _growth_fields_from_row(raw, role_column)
     # Prefer player blob maps when the row snapshot was cleaned historically.

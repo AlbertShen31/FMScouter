@@ -99,12 +99,20 @@ def engine_detail_level_for_player(
     if not player:
         return default_export_level()
     nation = player.get("based_in") or player.get("nation")
-    return engine_detail_level_for_division(
+    level = engine_detail_level_for_division(
         player.get("division"),
         nation=nation,
         full_detail_divisions=full_detail_divisions,
         limited_divisions=limited_divisions,
     )
+    # Full Detail is a user override for the league. Otherwise a row that was
+    # parsed as limited-tracking stays Inactive even when a merged shortlist
+    # dropped that Division name because another file tracks the same league.
+    if level == "full_detail":
+        return level
+    if player.get("limited_division_tracking"):
+        return "inactive"
+    return level
 
 
 def threshold_trees_by_level(

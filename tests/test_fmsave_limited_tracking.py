@@ -119,3 +119,31 @@ def test_uncached_moneyball_csv_still_applies_limited_tracking(tmp_path, monkeyp
     )
     assert players[0]["stats_limited_tracking"] is True
     assert "key_passes" in players[0]["stats_unavailable"]
+
+
+def test_merged_save_export_not_limited_by_scouting_league():
+    from scoring.stats_availability import limited_divisions_for_players
+    from scoring.stats_detail_transform import engine_detail_level_for_player
+    from scoring.stats_scorer import parse_stats_export, player_in_limited_league
+
+    save_csv = (
+        "Player,Unique ID,Age,Club,Division,Based In,Best Pos,Position,Minutes,"
+        "Passes Attempted,Passes Attempted per 90,Shots,Shot/90,Tackles Attempted,"
+        "Goals,Goals per 90 minutes,xA,Interceptions,Interceptions per 90,"
+        "Key Passes,Key Passes per 90,Progressive Passes per 90,"
+        "Clearances,Clearances per 90,Possession Won per 90\n"
+        "Dana,11,26,Maccabi,Ligat Ha'Al,Israel,MC,M (C),1800,"
+        "900,45,20,1.0,30,4,0.2,1.5,40,2.0,25,1.25,8.0,20,1.0,6.0\n"
+    )
+    squad = parse_stats_export(save_csv, apply_limited_tracking=False)
+    scout = parse_stats_export(LIMITED_MONEYBALL_CSV)
+    merged = [*squad, *scout]
+    limited = limited_divisions_for_players(merged, ["Ligat Ha'Al"])
+    dana = squad[0]
+    ada = scout[0]
+    assert dana["stats"]["interceptions"] == 2.0
+    assert limited == []
+    assert player_in_limited_league(dana, limited) is False
+    assert player_in_limited_league(ada, limited) is True
+    assert engine_detail_level_for_player(dana, limited_divisions=limited) == "no_detail"
+    assert engine_detail_level_for_player(ada, limited_divisions=limited) == "inactive"
