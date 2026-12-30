@@ -6,7 +6,12 @@ import dash_bootstrap_components as dbc
 import dash_mantine_components as dmc
 
 from components.player_filters import help_icon
-from components.scouting_shell import as_list, parsed_players
+from components.scouting_shell import (
+    as_list,
+    parsed_players,
+    parsed_scouting_players,
+    unpack_parsed,
+)
 import services.export_library as lib
 import services.player_profiles as profiles
 
@@ -113,14 +118,20 @@ def _library_label(library_id: str | None) -> str:
     return "Profiles"
 
 
-def _profiles_stats_eligible(parsed) -> bool:
+def _store_file_id(parsed) -> str:
+    store = unpack_parsed(parsed) if parsed else None
+    if not isinstance(store, dict):
+        store = parsed if isinstance(parsed, dict) else {}
+    return str(store.get("file_id") or "").strip()
+
+
+def _profiles_stats_eligible(parsed, scout_parsed=None) -> bool:
     """Profiles need percentiles/charts from a stats-eligible saved upload."""
-    if not isinstance(parsed, dict):
-        return False
-    file_id = str(parsed.get("file_id") or "").strip()
-    if not file_id:
-        return False
-    return lib.file_eligible_for(file_id, "stats")
+    for store in (parsed, scout_parsed):
+        file_id = _store_file_id(store)
+        if file_id and lib.file_eligible_for(file_id, "stats"):
+            return True
+    return False
 
 
 def register_role_profile_save_callbacks(
@@ -164,6 +175,7 @@ def register_role_profile_save_callbacks(
         Input(hybrids_id, "checked"),
         Input(f"{prefix}-table", "selected_row_ids"),
         Input(f"{prefix}-profile-library", "value"),
+        Input(f"{prefix}-parsed-scouting", "data"),
         State(f"{prefix}-table", "data"),
     )
     def _preview_marked(
@@ -174,11 +186,12 @@ def register_role_profile_save_callbacks(
         hybrids_only,
         selected_ids,
         library_id,
+        scout_parsed,
         table_data,
     ):
         marked_list = _effective_marked_keys(marked, selected_ids, table_data)
         has_library = bool(str(library_id or "").strip())
-        stats_ok = _profiles_stats_eligible(parsed)
+        stats_ok = _profiles_stats_eligible(parsed, scout_parsed)
         if not stats_ok:
             preview = html.P(lib.STATS_REQUIRED_MSG, className="text-muted mb-0")
         elif not marked_list:
@@ -216,6 +229,7 @@ def register_role_profile_save_callbacks(
         State(f"{prefix}-table", "selected_row_ids"),
         State(f"{prefix}-table", "data"),
         State(f"{prefix}-profile-library", "value"),
+        State(f"{prefix}-parsed-scouting", "data"),
         prevent_initial_call=True,
     )
     def _save_marked(
@@ -229,25 +243,33 @@ def register_role_profile_save_callbacks(
         selected_ids,
         table_data,
         library_id,
+        scout_parsed,
     ):
         if not n_clicks:
             return no_update, no_update, no_update
         marked_list = _effective_marked_keys(marked, selected_ids, table_data)
         if not marked_list or not payload:
             return no_update, no_update, no_update
-        if not _profiles_stats_eligible(parsed):
+        if not _profiles_stats_eligible(parsed, scout_parsed):
             return html.Div(lib.STATS_REQUIRED_MSG, className="text-danger small"), no_update, no_update
         try:
-            file_id = (parsed or {}).get("file_id") if isinstance(parsed, dict) else ""
+            file_id = _store_file_id(parsed)
+            scout_file_id = _store_file_id(scout_parsed)
+            role_players, stats_players = profiles.cohorts_for_profile_save(
+                parsed_players(parsed),
+                parsed_scouting_players(scout_parsed),
+                squad_file_id=file_id,
+                scout_file_id=scout_file_id,
+            )
             items = profiles.expand_role_profile_rows(
                 marked_list,
                 payload,
                 focus_roles=focus_role,
                 hybrids_only=bool(hybrids_only),
                 eligible_only=False,
-                role_players=parsed_players(parsed),
-                stats_players=profiles.load_stats_players_for_file(file_id or ""),
-                file_id=file_id or "",
+                role_players=role_players,
+                stats_players=stats_players,
+                file_id=file_id or scout_file_id,
                 settings=settings,
             )
             if not items:
