@@ -742,3 +742,132 @@ def test_auto_rank_honors_library_id_after_switch(tmp_path, monkeypatch):
     assert pp.get_slot_order_ids(
         "4-3-3", 0, "BPD", seed=False, library_id=away["id"]
     ) == away_custom
+
+
+def test_cohorts_for_profile_save_includes_scouting_snapshots(monkeypatch):
+    squad_stats = [
+        {
+            "name": "Ada",
+            "unique_id": "1",
+            "club": "City",
+            "minutes": 1800,
+            "pos_group": "mid",
+            "stats": {"goals": 0.2},
+        }
+    ]
+    scout_stats = [
+        {
+            "name": "Ben",
+            "unique_id": "2",
+            "club": "Town",
+            "minutes": 1600,
+            "pos_group": "fwd",
+            "stats": {"goals": 0.5},
+        }
+    ]
+    monkeypatch.setattr(
+        pp,
+        "load_stats_players_for_file",
+        lambda file_id, compute_if_missing=True: {
+            "squad-a": squad_stats,
+            "scout-b": scout_stats,
+        }.get(file_id, []),
+    )
+    role_players, stats_players = pp.cohorts_for_profile_save(
+        [{"name": "Ada", "unique_id": "1", "club": "City"}],
+        [{"name": "Ben", "unique_id": "2", "club": "Town"}],
+        squad_file_id="squad-a",
+        scout_file_id="scout-b",
+    )
+    by_uid = {str(p.get("unique_id")): p for p in stats_players}
+    assert set(by_uid) == {"1", "2"}
+    assert by_uid["1"]["_source_file_id"] == "squad-a"
+    assert by_uid["2"]["_source_file_id"] == "scout-b"
+    assert {str(p.get("unique_id")) for p in role_players} == {"1", "2"}
+
+
+def test_expand_scouting_profile_keeps_source_file_and_stats():
+    from scoring.export_sources import merge_squad_and_scouting
+    from scoring.stats_scorer import player_key as stats_player_key
+
+    payload = {
+        "roles": ["AF"],
+        "rows": [
+            {
+                "Name": "Ada",
+                "Unique ID": "1",
+                "Club": "City",
+                "AF": 80,
+                "AF eligible": "natural",
+            },
+            {
+                "Name": "Ben",
+                "Unique ID": "2",
+                "Club": "Town",
+                "AF": 75,
+                "AF eligible": "natural",
+            },
+        ],
+    }
+    role_players = merge_squad_and_scouting(
+        [{"name": "Ada", "unique_id": "1", "club": "City", "best_pos": "MC"}],
+        [{"name": "Ben", "unique_id": "2", "club": "Town", "best_pos": "ST"}],
+        squad_file_id="squad-a",
+        scouting_file_id="scout-b",
+    )
+    stats_players = merge_squad_and_scouting(
+        [
+            {
+                "name": "Ada",
+                "unique_id": "1",
+                "club": "City",
+                "minutes": 1800,
+                "pos_group": "mid",
+                "stats": {"goals": 0.2},
+            }
+        ],
+        [
+            {
+                "name": "Ben",
+                "unique_id": "2",
+                "club": "Town",
+                "minutes": 1600,
+                "pos_group": "fwd",
+                "stats": {"goals": 0.5},
+            }
+        ],
+        key_fn=stats_player_key,
+        squad_file_id="squad-a",
+        scouting_file_id="scout-b",
+    )
+    items = pp.expand_role_profile_rows(
+        ["Ben|2"],
+        payload,
+        focus_roles=["AF"],
+        hybrids_only=False,
+        eligible_only=False,
+        role_players=role_players,
+        stats_players=stats_players,
+        file_id="squad-a",
+    )
+    assert len(items) == 1
+    saved = items[0]
+    assert saved["file_id"] == "scout-b"
+    assert saved["player"]["name"] == "Ben"
+    assert saved["stats_player"]["unique_id"] == "2"
+    assert saved["stats_player"]["minutes"] == 1600
+    assert saved["row"]["Minutes"] == 1600
+    assert saved["row"]["Score"] == 75.0
+
+    squad_items = pp.expand_role_profile_rows(
+        ["Ada|1"],
+        payload,
+        focus_roles=["AF"],
+        hybrids_only=False,
+        eligible_only=False,
+        role_players=role_players,
+        stats_players=stats_players,
+        file_id="squad-a",
+    )
+    assert squad_items[0]["file_id"] == "squad-a"
+    assert squad_items[0]["stats_player"]["unique_id"] == "1"

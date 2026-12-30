@@ -1909,6 +1909,61 @@ def build_stats_row_snapshot(
     return out
 
 
+def _profile_save_source_file_id(
+    player: dict[str, Any] | None,
+    stats_player: dict[str, Any] | None,
+    fallback: str = "",
+) -> str:
+    for blob in (stats_player, player):
+        if not isinstance(blob, dict):
+            continue
+        fid = str(blob.get("_source_file_id") or blob.get("file_id") or "").strip()
+        if fid:
+            return fid
+    return str(fallback or "").strip()
+
+
+def cohorts_for_profile_save(
+    squad_players: list[dict[str, Any]] | None,
+    scout_players: list[dict[str, Any]] | None = None,
+    *,
+    squad_file_id: str = "",
+    scout_file_id: str = "",
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Merge squad + scouting role/stats rows for a Role-scores profile save.
+
+    Marked transfer targets live only on the scouting upload. Saving them from
+    the squad store alone drops the player/stats snapshots and stamps the
+    squad ``file_id``, so Profiles cannot reload charts or refresh the row.
+    """
+    from scoring.export_sources import merge_squad_and_scouting
+
+    squad_file_id = str(squad_file_id or "").strip()
+    scout_file_id = str(scout_file_id or "").strip()
+    role_players = merge_squad_and_scouting(
+        list(squad_players or []),
+        list(scout_players or []),
+        squad_file_id=squad_file_id,
+        scouting_file_id=scout_file_id,
+    )
+    squad_stats = (
+        load_stats_players_for_file(squad_file_id) if squad_file_id else []
+    )
+    scout_stats = (
+        load_stats_players_for_file(scout_file_id)
+        if scout_file_id and scout_file_id != squad_file_id
+        else []
+    )
+    stats_players = merge_squad_and_scouting(
+        squad_stats,
+        scout_stats,
+        key_fn=stats_player_key,
+        squad_file_id=squad_file_id,
+        scouting_file_id=scout_file_id,
+    )
+    return role_players, stats_players
+
+
 def expand_role_profile_rows(
     player_keys: list[str],
     payload: dict[str, Any] | None,
@@ -1926,7 +1981,9 @@ def expand_role_profile_rows(
     When ``eligible_only`` is True (default), skip roles the player cannot play.
 
     Each item includes ``row`` (shortlist fields + percentiles) and ``player``
-    (single parsed role player for the Role scores modal).
+    (single parsed role player for the Role scores modal). Per-row ``file_id``
+    follows the upload that sourced the player so scouting saves stay attached
+    to the transfer-target export.
     """
     from scoring.role_scorer import (
         combo_column_labels,
@@ -2000,12 +2057,34 @@ def expand_role_profile_rows(
     import services.ui_settings as us
 
     settings = us.normalize(settings)
-    limited = lib.list_limited_tracking_divisions(file_id=file_id) if file_id else None
-    banding_ctx = us.build_stats_banding_context(
-        settings,
-        stats_players,
-        limited_divisions=limited or None,
-    )
+    banding_by_file: dict[str, Any] = {}
+
+    def _banding_for(source_file_id: str):
+        cache_key = str(source_file_id or "").strip()
+        if cache_key in banding_by_file:
+            return banding_by_file[cache_key]
+        cohort = [
+            row
+            for row in (stats_players or [])
+            if isinstance(row, dict)
+            and (
+                not cache_key
+                or str(row.get("_source_file_id") or "").strip() in ("", cache_key)
+            )
+        ]
+        if not cohort:
+            cohort = list(stats_players or [])
+        limited = (
+            lib.list_limited_tracking_divisions(file_id=cache_key)
+            if cache_key
+            else None
+        )
+        banding_by_file[cache_key] = us.build_stats_banding_context(
+            settings,
+            cohort,
+            limited_divisions=limited or None,
+        )
+        return banding_by_file[cache_key]
 
     out: list[dict[str, Any]] = []
     for key in player_keys:
@@ -2014,7 +2093,9 @@ def expand_role_profile_rows(
             continue
         player = role_by_key.get(key)
         stats_player = stats_by_key.get(key)
+        item_file_id = _profile_save_source_file_id(player, stats_player, file_id)
         minutes = stats_player.get("minutes") if stats_player else None
+        banding_ctx = _banding_for(item_file_id)
         for role_col in role_columns:
             if eligible_only and not is_fully_eligible(scored.get(f"{role_col} eligible")):
                 continue
@@ -2036,7 +2117,7 @@ def expand_role_profile_rows(
                     ),
                     "player": player,
                     "stats_player": stats_player,
-                    "file_id": file_id or "",
+                    "file_id": item_file_id,
                 }
             )
     return out
