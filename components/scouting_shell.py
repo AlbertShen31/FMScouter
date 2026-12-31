@@ -141,6 +141,18 @@ def _store_has_growth_fields(players: list | None) -> bool:
     return False
 
 
+# Packed payloads only store players + filename. Keep these outer keys on unpack
+# so Player stats can resolve per-file limited tracking and reset detail maps.
+_PARSED_STORE_META_KEYS = (
+    "file_id",
+    "multi_year",
+    "from_cache",
+    "rev",
+    "percentiles",
+    "scouting_file_id",
+)
+
+
 def slim_parsed_store_if_needed(parsed) -> dict | None:
     """Return a growth-stripped store copy, or None when already slim."""
     if not isinstance(parsed, dict):
@@ -159,14 +171,7 @@ def slim_parsed_store_if_needed(parsed) -> dict | None:
         store = {**parsed, "players": slim, "filename": filename, "n": len(slim)}
         store.pop("payload", None)
         store.pop("encoding", None)
-    for key in (
-        "file_id",
-        "multi_year",
-        "from_cache",
-        "rev",
-        "percentiles",
-        "scouting_file_id",
-    ):
+    for key in _PARSED_STORE_META_KEYS:
         if key in parsed and key not in store:
             store[key] = parsed[key]
     return store
@@ -191,7 +196,12 @@ def pack_parsed(players: list, filename: str) -> dict:
 
 
 def unpack_parsed(data) -> dict | None:
-    """Return ``{players, filename}`` from a packed or plain session store."""
+    """Return ``{players, filename}`` from a packed or plain session store.
+
+    Packed stores keep ``file_id`` and other session metadata on the outer
+    object. Copy those keys onto the unpacked dict so callers can still
+    identify the upload after decompression.
+    """
     if not data:
         return None
     if isinstance(data.get("players"), list):
@@ -207,6 +217,9 @@ def unpack_parsed(data) -> dict | None:
     if not isinstance(packed, dict) or not isinstance(packed.get("players"), list):
         return None
     packed.setdefault("filename", data.get("filename") or "export.csv")
+    for key in _PARSED_STORE_META_KEYS:
+        if key in data:
+            packed[key] = data[key]
     return packed
 
 
