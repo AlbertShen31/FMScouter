@@ -509,16 +509,21 @@ def merge_stats_for_player(
 ) -> tuple[dict[str, float], dict[str, float], float, float, list[str], bool]:
     """Return merged stats, set-piece stats, minutes, effective_minutes, unavailable, limited."""
     unavailable: dict[str, set[str]] = {}
-    limited_any = False
+    limited_flags: list[bool] = []
     union_unavailable: set[str] = set()
     for year, player in year_players.items():
         unavail = {str(x) for x in (player.get("stats_unavailable") or []) if str(x)}
         unavailable[year] = unavail
         union_unavailable |= unavail
-        if player.get("stats_limited_tracking") or player.get(
-            "limited_division_tracking"
-        ):
-            limited_any = True
+        limited_flags.append(
+            bool(
+                player.get("stats_limited_tracking")
+                or player.get("limited_division_tracking")
+            )
+        )
+    # Combined rates skip years where a probe was unavailable, so one
+    # full-tracking season is enough to keep the merged row out of limited cuts.
+    limited_all = bool(limited_flags) and all(limited_flags)
 
     merged: dict[str, float] = {}
     set_piece_ids = set(set_piece_metric_defs())
@@ -553,7 +558,7 @@ def merge_stats_for_player(
         for mid in sorted(union_unavailable)
         if mid not in merged and mid not in sp_merged
     ]
-    return merged, sp_merged, total_mins, eff_mins, still_unavail, limited_any
+    return merged, sp_merged, total_mins, eff_mins, still_unavail, limited_all
 
 
 def combined_role_scores(
@@ -645,9 +650,10 @@ def merge_player_bundle(
         base["effective_minutes"] = eff_mins
         base["stats_unavailable"] = unavail
         base["stats_limited_tracking"] = limited
-        base["limited_division_tracking"] = any(
+        ltd_flags = [
             bool(year_players[y].get("limited_division_tracking")) for y in present
-        )
+        ]
+        base["limited_division_tracking"] = bool(ltd_flags) and all(ltd_flags)
     else:
         base.pop("stats", None)
         base.pop("set_piece_stats", None)
@@ -779,15 +785,6 @@ def merge_year_maps(
             else:
                 year_players[year] = deepcopy(stats_p)
 
-            src = year_players[year]
-            div = str(src.get("division") or "").strip()
-            if (
-                src.get("limited_division_tracking")
-                and div
-                and div not in ("-", "—")
-            ):
-                limited_divs.add(div)
-
         if not year_players:
             continue
         merged_players.append(
@@ -801,7 +798,20 @@ def merge_year_maps(
             )
         )
 
-    return merged_players, sorted(limited_divs)
+    from scoring.stats_availability import limited_divisions_for_players
+
+    for player in merged_players:
+        if not player.get("limited_division_tracking"):
+            continue
+        div = str(player.get("division") or "").strip()
+        if div and div not in ("-", "—"):
+            limited_divs.add(div)
+
+    # Same mixed-source rule as squad+scouting: drop a Division name when any
+    # merged row in that league is full-tracking (Save export / later season).
+    return merged_players, limited_divisions_for_players(
+        merged_players, sorted(limited_divs)
+    )
 
 
 def pack_signature_bits(entry: dict[str, Any]) -> dict[str, Any]:

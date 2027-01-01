@@ -147,3 +147,126 @@ def test_merged_save_export_not_limited_by_scouting_league():
     assert player_in_limited_league(ada, limited) is True
     assert engine_detail_level_for_player(dana, limited_divisions=limited) == "no_detail"
     assert engine_detail_level_for_player(ada, limited_divisions=limited) == "inactive"
+
+
+LIMITED_MONEYBALL_PACK_CSV = (
+    "Name,Unique ID,Age,Club,Division,Best Pos,Position,Minutes,Passes Attempted,"
+    "Passes Attempted per 90,Shots,Shot/90,Tackles Attempted,Goals,"
+    "Goals per 90 minutes,xA,Interceptions,Interceptions per 90,"
+    "Key Passes,Key Passes per 90,Progressive Passes per 90,"
+    "Clearances,Clearances per 90,Possession Won per 90\n"
+    "Ada,1,25,Maccabi,Ligat Ha'Al,MC,M (C),900,80,8,4,0.4,6,2,0.2,0.2,0,0,0,0,0,0,0,0\n"
+    "Bea,2,24,Maccabi,Ligat Ha'Al,MC,M (C),900,80,8,4,0.4,6,2,0.2,0.2,0,0,0,0,0,0,0,0\n"
+)
+
+SAVE_HAAL_PACK_CSV = (
+    "Player,Unique ID,Age,Club,Division,Based In,Best Pos,Position,Minutes,"
+    "Passes Attempted,Passes Attempted per 90,Shots,Shot/90,Tackles Attempted,"
+    "Goals,Goals per 90 minutes,xA,Interceptions,Interceptions per 90,"
+    "Key Passes,Key Passes per 90,Progressive Passes per 90,"
+    "Clearances,Clearances per 90,Possession Won per 90\n"
+    "Ada,1,26,Maccabi,Ligat Ha'Al,Israel,MC,M (C),1800,"
+    "900,45,20,1.0,30,4,0.2,1.5,40,2.0,25,1.25,8.0,20,1.0,6.0\n"
+    "Dana,11,26,Maccabi,Ligat Ha'Al,Israel,MC,M (C),1800,"
+    "900,45,20,1.0,30,4,0.2,1.5,40,2.0,25,1.25,8.0,20,1.0,6.0\n"
+)
+
+SAVE_HAAL_CONTINUOUS_CSV = (
+    "Player,Unique ID,Age,Club,Division,Based In,Best Pos,Position,Minutes,"
+    "Passes Attempted,Passes Attempted per 90,Shots,Shot/90,Tackles Attempted,"
+    "Goals,Goals per 90 minutes,xA,Interceptions,Interceptions per 90,"
+    "Key Passes,Key Passes per 90,Progressive Passes per 90,"
+    "Clearances,Clearances per 90,Possession Won per 90\n"
+    "Ada,1,26,Maccabi,Ligat Ha'Al,Israel,MC,M (C),1800,"
+    "900,45,20,1.0,30,4,0.2,1.5,40,2.0,25,1.25,8.0,20,1.0,6.0\n"
+    "Bea,2,25,Maccabi,Ligat Ha'Al,Israel,MC,M (C),1800,"
+    "900,45,20,1.0,30,4,0.2,1.5,40,2.0,25,1.25,8.0,20,1.0,6.0\n"
+)
+
+
+def test_mixed_multiyear_pack_keeps_save_export_full_tracking(tmp_path, monkeypatch):
+    from scoring.stats_detail_transform import engine_detail_level_for_player
+    from scoring.stats_scorer import player_in_limited_league
+
+    _patch_uploads(monkeypatch, tmp_path)
+    year1 = lib.save_upload(
+        "haal_moneyball.csv", LIMITED_MONEYBALL_PACK_CSV, precompute=True
+    )
+    year3 = lib.save_upload(
+        "fmsave_all_haal.csv",
+        SAVE_HAAL_PACK_CSV,
+        export_source=lib.EXPORT_SOURCE_FMSAVE,
+        precompute=True,
+    )
+    pack = lib.save_multi_year_pack(
+        display_name="HaAl pack",
+        years={"1": year1["id"], "3": year3["id"]},
+        recompute=True,
+    )
+    pack = lib.get_file(pack["id"])
+    players, _cache = upload_cache.try_stats_players(pack["id"])
+    by_name = {p["name"]: p for p in players}
+    limited = list(pack.get("limited_tracking_divisions") or [])
+
+    assert by_name["Ada"]["stats"]["interceptions"] == 2.0
+    assert by_name["Ada"]["limited_division_tracking"] is False
+    assert by_name["Dana"]["limited_division_tracking"] is False
+    assert by_name["Bea"]["limited_division_tracking"] is True
+    assert limited == []
+    assert player_in_limited_league(by_name["Ada"], limited) is False
+    assert player_in_limited_league(by_name["Dana"], limited) is False
+    assert player_in_limited_league(by_name["Bea"], limited) is True
+    assert (
+        engine_detail_level_for_player(by_name["Ada"], limited_divisions=limited)
+        == "no_detail"
+    )
+    assert (
+        engine_detail_level_for_player(by_name["Dana"], limited_divisions=limited)
+        == "no_detail"
+    )
+    assert (
+        engine_detail_level_for_player(by_name["Bea"], limited_divisions=limited)
+        == "inactive"
+    )
+
+
+def test_continuous_multiyear_pack_save_year_clears_limited_league(
+    tmp_path, monkeypatch
+):
+    from scoring.multi_year import overlay_player_pct_basis
+    from scoring.stats_detail_transform import engine_detail_level_for_player
+    from scoring.stats_scorer import player_in_limited_league
+
+    _patch_uploads(monkeypatch, tmp_path)
+    year1 = lib.save_upload(
+        "haal_moneyball.csv", LIMITED_MONEYBALL_PACK_CSV, precompute=True
+    )
+    year3 = lib.save_upload(
+        "fmsave_all_haal.csv",
+        SAVE_HAAL_CONTINUOUS_CSV,
+        export_source=lib.EXPORT_SOURCE_FMSAVE,
+        precompute=True,
+    )
+    pack = lib.save_multi_year_pack(
+        display_name="HaAl continuous",
+        years={"1": year1["id"], "3": year3["id"]},
+        recompute=True,
+    )
+    pack = lib.get_file(pack["id"])
+    players, _cache = upload_cache.try_stats_players(pack["id"])
+    limited = list(pack.get("limited_tracking_divisions") or [])
+    assert limited == []
+    for player in players:
+        assert player["limited_division_tracking"] is False
+        assert player["stats"]["interceptions"] == 2.0
+        assert player_in_limited_league(player, limited) is False
+        assert (
+            engine_detail_level_for_player(player, limited_divisions=limited)
+            == "no_detail"
+        )
+        current = overlay_player_pct_basis(player, pct_basis="current")
+        assert current["limited_division_tracking"] is False
+        assert (
+            engine_detail_level_for_player(current, limited_divisions=limited)
+            == "no_detail"
+        )

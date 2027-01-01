@@ -128,7 +128,86 @@ def test_merge_year_maps_presence_and_stats():
     assert merged["stats"]["goals"] == pytest.approx(
         (0.3 * 0.5 * 10 + 0.9 * 10) / ((900 * 0.5 + 900 * 1.0) / 90)
     )
-    assert "Liga I" in limited
+    # Year 3 is limited, but year 1 was not, so the merged row keeps full tracking.
+    assert merged["limited_division_tracking"] is False
+    assert "Liga I" not in limited
+
+
+def test_merge_year_maps_limited_only_when_every_year_is_limited():
+    ada_y1 = _player(
+        "Ada",
+        "1",
+        minutes=900,
+        stats={"goals": 0.3},
+        division="Ligat Ha'Al",
+        limited_division_tracking=True,
+        stats_limited_tracking=True,
+        stats_unavailable=["interceptions"],
+    )
+    ada_y3 = _player(
+        "Ada",
+        "1",
+        minutes=1800,
+        stats={"goals": 0.4, "interceptions": 2.0},
+        division="Ligat Ha'Al",
+        limited_division_tracking=False,
+        stats_limited_tracking=False,
+        stats_unavailable=[],
+    )
+    dana = _player(
+        "Dana",
+        "11",
+        minutes=1800,
+        stats={"goals": 0.4, "interceptions": 2.0},
+        division="Ligat Ha'Al",
+        limited_division_tracking=False,
+        stats_limited_tracking=False,
+    )
+    bea = _player(
+        "Bea",
+        "2",
+        minutes=900,
+        stats={"goals": 0.2},
+        division="Ligat Ha'Al",
+        limited_division_tracking=True,
+        stats_limited_tracking=True,
+        stats_unavailable=["interceptions"],
+    )
+    players, limited = my.merge_year_maps(
+        role_by_year=None,
+        stats_by_year={"1": [ada_y1, bea], "3": [ada_y3, dana]},
+        configured=list(YEAR_KEYS),
+        weights=DEFAULT_YEAR_WEIGHTS,
+    )
+    by_name = {p["name"]: p for p in players}
+    assert by_name["Ada"]["limited_division_tracking"] is False
+    assert by_name["Ada"]["stats_limited_tracking"] is False
+    assert by_name["Ada"]["stats"]["interceptions"] == pytest.approx(2.0)
+    assert by_name["Dana"]["limited_division_tracking"] is False
+    assert by_name["Bea"]["limited_division_tracking"] is True
+    # Mixed full-tracking rows drop the Division name; Bea stays limited by flag.
+    assert limited == []
+
+    both_limited, limited_divs = my.merge_year_maps(
+        role_by_year=None,
+        stats_by_year={
+            "1": [ada_y1],
+            "3": [
+                _player(
+                    "Ada",
+                    "1",
+                    minutes=900,
+                    stats={"goals": 0.2},
+                    division="Ligat Ha'Al",
+                    limited_division_tracking=True,
+                    stats_limited_tracking=True,
+                )
+            ],
+        },
+        configured=list(YEAR_KEYS),
+    )
+    assert both_limited[0]["limited_division_tracking"] is True
+    assert limited_divs == ["Ligat Ha'Al"]
 
 
 def test_growth_fields_and_pack_signature():
