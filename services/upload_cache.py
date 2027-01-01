@@ -24,7 +24,7 @@ import services.role_config as rc
 import scoring.role_scorer as rs
 import services.stats_threshold_packs as stp
 
-FORMULA_VERSION = "v53"
+FORMULA_VERSION = "v54"
 _BENCHMARKS_PATH = ROOT_DIR / "config" / "stats_benchmarks.json"
 _ARCHETYPES_PATH = ROOT_DIR / "config" / "player_archetypes.json"
 
@@ -876,6 +876,10 @@ def _compute_multi_year_pack(
             player["stats_limited_tracking"] = False
             player["limited_division_tracking"] = False
             player["stats_unavailable"] = []
+    else:
+        from scoring.stats_availability import limited_divisions_for_players
+
+        limited_divisions = limited_divisions_for_players(merged, limited_divisions)
 
     role_ids = list(pc.all_positions.keys())
     tier_w = us.tier_weights(settings)
