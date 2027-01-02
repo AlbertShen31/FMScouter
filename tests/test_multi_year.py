@@ -210,6 +210,41 @@ def test_merge_year_maps_limited_only_when_every_year_is_limited():
     assert limited_divs == ["Ligat Ha'Al"]
 
 
+def test_merge_year_maps_unused_full_tracking_year_keeps_limited():
+    bea_y1 = _player(
+        "Bea",
+        "2",
+        minutes=900,
+        stats={"goals": 0.2},
+        division="Ligat Ha'Al",
+        limited_division_tracking=True,
+        stats_limited_tracking=True,
+        stats_unavailable=["interceptions"],
+    )
+    bea_y3_unused = _player(
+        "Bea",
+        "2",
+        minutes=0,
+        stats={},
+        division="Ligat Ha'Al",
+        limited_division_tracking=False,
+        stats_limited_tracking=False,
+        stats_unavailable=[],
+    )
+    players, limited = my.merge_year_maps(
+        role_by_year=None,
+        stats_by_year={"1": [bea_y1], "3": [bea_y3_unused]},
+        configured=list(YEAR_KEYS),
+        weights=DEFAULT_YEAR_WEIGHTS,
+    )
+    merged = players[0]
+    assert merged["minutes"] == pytest.approx(900)
+    assert merged["stats"]["goals"] == pytest.approx(0.2)
+    assert merged["limited_division_tracking"] is True
+    assert merged["stats_limited_tracking"] is True
+    assert limited == ["Ligat Ha'Al"]
+
+
 def test_growth_fields_and_pack_signature():
     record = {
         "name": "Ada",
