@@ -183,6 +183,43 @@ def _minutes(player: dict[str, Any] | None) -> float:
     return mins if mins is not None and mins > 0 else 0.0
 
 
+def _year_contributes_combined_stats(player: dict[str, Any] | None) -> bool:
+    """True when a season can affect recency-weighted combined rates."""
+    if not player:
+        return False
+    if _minutes(player) > 0:
+        return True
+    stats = player.get("stats") or {}
+    sp_stats = player.get("set_piece_stats") or {}
+    return bool(stats) or bool(sp_stats)
+
+
+def _limited_votes(
+    year_players: dict[str, dict[str, Any]],
+    *,
+    division_only: bool = False,
+) -> list[bool]:
+    """Limited flags from seasons that actually contribute combined stats.
+
+    A later Save-export / full-tracking row with 0 minutes and empty stats
+    does not add rates, so it must not clear an earlier limited season.
+    """
+    votes: list[bool] = []
+    for player in year_players.values():
+        if not _year_contributes_combined_stats(player):
+            continue
+        if division_only:
+            votes.append(bool(player.get("limited_division_tracking")))
+            continue
+        votes.append(
+            bool(
+                player.get("stats_limited_tracking")
+                or player.get("limited_division_tracking")
+            )
+        )
+    return votes
+
+
 def _raw_from_rate(rate: float | None, minutes: float) -> float | None:
     if rate is None or minutes <= 0:
         return None
@@ -509,20 +546,15 @@ def merge_stats_for_player(
 ) -> tuple[dict[str, float], dict[str, float], float, float, list[str], bool]:
     """Return merged stats, set-piece stats, minutes, effective_minutes, unavailable, limited."""
     unavailable: dict[str, set[str]] = {}
-    limited_flags: list[bool] = []
     union_unavailable: set[str] = set()
     for year, player in year_players.items():
         unavail = {str(x) for x in (player.get("stats_unavailable") or []) if str(x)}
         unavailable[year] = unavail
         union_unavailable |= unavail
-        limited_flags.append(
-            bool(
-                player.get("stats_limited_tracking")
-                or player.get("limited_division_tracking")
-            )
-        )
     # Combined rates skip years where a probe was unavailable, so one
     # full-tracking season is enough to keep the merged row out of limited cuts.
+    # Ignore seasons that contribute no minutes/rates (unused Save-export rows).
+    limited_flags = _limited_votes(year_players)
     limited_all = bool(limited_flags) and all(limited_flags)
 
     merged: dict[str, float] = {}
@@ -650,9 +682,10 @@ def merge_player_bundle(
         base["effective_minutes"] = eff_mins
         base["stats_unavailable"] = unavail
         base["stats_limited_tracking"] = limited
-        ltd_flags = [
-            bool(year_players[y].get("limited_division_tracking")) for y in present
-        ]
+        ltd_flags = _limited_votes(
+            {y: year_players[y] for y in present},
+            division_only=True,
+        )
         base["limited_division_tracking"] = bool(ltd_flags) and all(ltd_flags)
     else:
         base.pop("stats", None)
